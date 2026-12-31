@@ -1,0 +1,466 @@
+"""Versioned, local four-stage review. Rendering/selection stays with production Agents."""
+from __future__ import annotations
+import base64
+import hashlib
+import json
+import math
+import re
+import struct
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+from uuid import uuid4
+
+from mcp.types import ToolAnnotations
+
+URI = "ui://facefit-production/review.html"
+SCHEMA = "FaceFit-production-v1"
+MAX_IMAGE = 12 * 1024 * 1024
+MAX_UI = 90 * 1024 * 1024
+IDENT = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+HEX = re.compile(r"^[0-9a-f]{64}$")
+LOCKS = {
+    1: ["身份参数与原生头模", "每帧相机、姿态、表情及原始观测"],
+    2: ["UV 布局", "妆容边缘形状与位置（不含颜色）"],
+    3: ["经验证的光源布局", "明暗关系"],
+}
+
+
+def canonical(obj):
+    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf8")
+
+
+def digest(obj):
+    return hashlib.sha256(canonical(obj)).hexdigest()
+
+
+def _id(v):
+    if not isinstance(v, str) or not IDENT.fullmatch(v):
+        raise ValueError("invalid ID")
+    return v
+
+
+def _n(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise ValueError("finite number required")
+    return v
+
+
+class ProductionReview:
+    def __init__(self, editor):
+        self.editor = editor
+        self.manifest = None
+        self.active = None
+        self.manifest_sha = None
+
+    def _file(self, ref):
+        if not isinstance(ref, dict) or set(ref) != {"path", "sha256"} or not isinstance(ref["sha256"], str) or not HEX.fullmatch(ref["sha256"]):
+            raise ValueError("artifact requires a workspace-relative path and SHA-256")
+        p = self.editor.path(ref["path"])
+        if not p.is_file():
+            raise ValueError("artifact not found")
+        with p.open("rb") as f:
+            actual = hashlib.file_digest(f, "sha256").hexdigest()
+        if actual != ref["sha256"]:
+            raise ValueError("artifact hash mismatch: " + ref["path"])
+        return p
+
+    def _json(self, ref):
+        p = self._file(ref)
+        if p.stat().st_size > MAX_UI:
+            raise ValueError("JSON artifact too large")
+        return json.loads(p.read_text("utf-8-sig"))
+
+    def _image(self, ref):
+        p = self._file(ref)
+        if p.stat().st_size > MAX_IMAGE:
+            raise ValueError("image artifact too large")
+        b = p.read_bytes()
+        if b.startswith(b"\x89PNG\r\n\x1a\n"):
+            kind = "png"
+        elif b.startswith(b"\xff\xd8\xff"):
+            kind = "jpeg"
+        else:
+            raise ValueError("only local PNG/JPEG artifacts are accepted")
+        return "data:image/" + kind + ";base64," + base64.b64encode(b).decode("ascii")
+
+    def _uv(self, ref, mesh):
+        j = self._json(ref)
+        tri = base64.b64decode(mesh["triangles"], validate=True)
+        if j.get("schema") != "FaceFit-uv-corners-v1" or j.get("triangles_sha256") != hashlib.sha256(tri).hexdigest():
+            raise ValueError("UV artifact is not bound to the frozen native triangle order")
+        raw = base64.b64decode(j["uv_f32le"], validate=True)
+        if len(raw) != mesh["triangle_count"] * 3 * 8 or any(not math.isfinite(v[0]) for v in struct.iter_unpack("<f", raw)):
+            raise ValueError("invalid per-corner UV array")
+        return j["uv_f32le"]
+
+    def _preview_materials(self, ref, mesh, base_color_sha):
+        j=self._json(ref);tri=base64.b64decode(mesh["triangles"],validate=True)
+        if j.get("schema") != "FaceFit-preview-materials-v1" or j.get("triangles_sha256") != hashlib.sha256(tri).hexdigest() or j.get("base_color_sha256") != base_color_sha:
+            raise ValueError("browser material groups must bind exact native topology and Base Color")
+        raw=base64.b64decode(j["corners_f32le"],validate=True)
+        if len(raw)!=mesh["triangle_count"]*3*16:
+            raise ValueError("invalid material corner array")
+        modes=[]
+        for rgb_mode in struct.iter_unpack("<4f",raw):
+            if any(not math.isfinite(x) or not 0<=x<=1 for x in rgb_mode[:3]) or rgb_mode[3] not in (0.,1.,2.):
+                raise ValueError("invalid actual material color or mode")
+            modes.append(rgb_mode[3])
+        if any(not modes[i]==modes[i+1]==modes[i+2] for i in range(0,len(modes),3)):
+            raise ValueError("material mode must be uniform within each triangle")
+        return j["corners_f32le"]
+
+    def _boundary_shapes(self, ref):
+        j=self._json(ref)
+        if j.get("schema") != "FaceFit-material-boundaries-v1" or not isinstance(j.get("mask_layers"),list) or not 1<=len(j["mask_layers"])<=100:
+            raise ValueError("edge shapes require a versioned material-boundary manifest")
+        for mask in j["mask_layers"]:
+            self._file(mask)
+        self._file(j["contour_source"])
+        return j
+
+    def _lighting(self, ref, coordinate_space="native_display"):
+        j = self._json(ref)
+        if j.get("schema") != "FaceFit-preview-lights-v1" or j.get("coordinate_space") != coordinate_space:
+            raise ValueError("lighting preview coordinates do not match the model preview")
+        ambient = _n(j["ambient"])
+        if not 0 <= ambient <= 4:
+            raise ValueError("invalid ambient strength")
+        lights = j["lights"]
+        if not isinstance(lights, list) or not 1 <= len(lights) <= 8:
+            raise ValueError("one to eight preview lights required")
+        result = []
+        for lamp in lights:
+            if lamp.get("type") not in ("directional", "point"):
+                raise ValueError("preview supports directional/point lights only")
+            vec = lamp["vector"]
+            if not isinstance(vec, list) or len(vec) != 3 or not all(abs(_n(v)) <= 100 for v in vec) or (lamp["type"] == "directional" and math.hypot(*vec) < 1e-9):
+                raise ValueError("invalid lamp vector")
+            energy = _n(lamp["energy"])
+            if not 0 <= energy <= 20:
+                raise ValueError("invalid relative lamp energy")
+            result.append({"type": lamp["type"], "vector": vec, "energy": energy})
+        return {"ambient": ambient, "lights": result}
+
+    @staticmethod
+    def _roi(box):
+        # Normalized [left, top, width, height] relative to the exact displayed image.
+        if not isinstance(box, list) or len(box) != 4:
+            raise ValueError("ROI must be normalized [left, top, width, height]")
+        x,y,w,h = map(_n, box)
+        if min(x,y) < 0 or min(w,h) <= 0 or x+w > 1.000001 or y+h > 1.000001:
+            raise ValueError("ROI outside image")
+        return box
+
+    def _preview_pose(self, ref, mesh, geometry_hash):
+        j = self._json(ref)
+        if j.get("schema") != "FaceFit-reference-pose-preview-v1" or j.get("geometry_review_sha256") != geometry_hash:
+            raise ValueError("reference pose must bind the selected native geometry")
+        tri = base64.b64decode(mesh["triangles"],validate=True)
+        if j.get("triangles_sha256") != hashlib.sha256(tri).hexdigest():
+            raise ValueError("reference pose triangle order mismatch")
+        if _n(j["time_sec"]) < 0:
+            raise ValueError("reference pose time must be nonnegative")
+        for field in ("vertices","normals"):
+            raw=base64.b64decode(j[field],validate=True)
+            if len(raw)!=mesh["vertex_count"]*12 or any(not math.isfinite(v[0]) for v in struct.iter_unpack("<f",raw)):
+                raise ValueError("invalid reference pose geometry")
+        return {"vertices":j["vertices"],"normals":j["normals"],"time_sec":j["time_sec"]}
+
+    @staticmethod
+    def _polygons(polygons):
+        if not isinstance(polygons,list) or not 1<=len(polygons)<=100:
+            raise ValueError("invalid detection region contours")
+        for ring in polygons:
+            if not isinstance(ring,list) or not 3<=len(ring)<=3000:
+                raise ValueError("invalid region contour")
+            for point in ring:
+                if not isinstance(point,list) or len(point)!=2 or any(not 0<=_n(v)<=1 for v in point):
+                    raise ValueError("region contour outside image")
+        return polygons
+
+    def _video_evidence(self, doc):
+        # Full workspaces verify the complete video. Portable review snapshots must
+        # explicitly disclose the omission and verify every included original frame.
+        local = doc.get("source_video")
+        portable = doc.get("source_video_reference")
+        if (local is None) == (portable is None):
+            raise ValueError("provide exactly one full source video or portable source-video reference")
+        if local is not None:
+            self._file(local)
+            return "verified_local_video", None
+        j = self._json(portable)
+        original_sha=j.get("original_video_sha256")
+        original_size=j.get("original_video_size_bytes")
+        if (j.get("schema")!="FaceFit-source-video-reference-v1"
+            or j.get("availability")!="omitted_review_snapshot"
+            or not isinstance(original_sha,str) or not HEX.fullmatch(original_sha)
+            or isinstance(original_size,bool) or not isinstance(original_size,int) or original_size<=0):
+            raise ValueError("invalid portable source-video evidence")
+        rows=j.get("frames")
+        if not isinstance(rows,list) or not 2<=len(rows)<=40:
+            raise ValueError("portable snapshot requires selected original frame evidence")
+        frames={}
+        for row in rows:
+            f=row.get("source_frame")
+            t=_n(row["time_sec"])
+            if isinstance(f,bool) or not isinstance(f,int) or f<0 or t<0 or f in frames:
+                raise ValueError("invalid or duplicate portable source frame")
+            self._file(row["original_full"])
+            frames[f]=row
+        return "portable_frames_only",frames
+
+    def _stage(self, stage, doc, mesh, geometry_hash, uv_hash=None, edge_hash=None):
+        if not isinstance(doc, dict) or doc.get("schema") != "FaceFit-stage-candidate-v1" or doc.get("stage") != stage:
+            raise ValueError("invalid stage candidate")
+        if stage == 2 and (doc.get("render_mode") != "unlit_base_color" or doc.get("canny_mode") != "unlit_material_vs_video"):
+            raise ValueError("stage 2 must use unlit Base Color Blender renders and material-vs-video Canny")
+        version = _id(doc["version"])
+        if doc["geometry_review_sha256"] != geometry_hash:
+            raise ValueError("stage candidate does not use selected geometry")
+        video_availability, portable_frames = self._video_evidence(doc)
+        for key in ("pose_parameters","verification_record"):
+            if key in doc:
+                self._file(doc[key])
+        # Production renders and sources must be authentic inputs from the Agent, not placeholders.
+        views = doc["views"]
+        if not isinstance(views, list) or not 2 <= len(views) <= 20:
+            raise ValueError("two to twenty selected frames required")
+        seen = set()
+        rows = []
+        for view in views:
+            id = _id(view["id"])
+            if id in seen:
+                raise ValueError("duplicate view")
+            seen.add(id)
+            t = _n(view["time_sec"])
+            if t < 0:
+                raise ValueError("invalid frame time")
+            if portable_frames is not None:
+                source_frame=view.get("source_frame")
+                if isinstance(source_frame,bool) or not isinstance(source_frame,int):
+                    raise ValueError("portable view must identify its selected original source frame")
+                evidence=portable_frames.get(source_frame)
+                if not evidence or abs(t-evidence["time_sec"])>0.001 or view.get("original_full")!=evidence["original_full"]:
+                    raise ValueError("portable review view does not match hashed original frame evidence")
+            roi = self._roi(view["roi"])
+            row = {"id":id, "time_sec":t, "roi":roi, "original":self._image(view["original"])}
+            for key in ("original_full","blender_render_full","canny_comparison_full"):
+                if key in view:
+                    self._file(view[key])
+            if "roi_polygons" in view:
+                self._file(view["roi_mask"])
+                row["roi_polygons"]=self._polygons(view["roi_polygons"])
+            if stage == 2:
+                row["canny_comparison"] = self._image(view["canny_comparison"])
+                row["blender_render"] = self._image(view["blender_render"])
+            else:
+                # These are candidate regions, not proven shadows. No mandatory point tracking.
+                if "candidate_edge_overlay" in view:
+                    row["candidate_edge_overlay"] = self._image(view["candidate_edge_overlay"])
+            rows.append(row)
+        self._file(doc["production_asset"])
+        out = {"version":version,"views":rows,"texture":self._image(doc["base_color"]),"source_video_availability":video_availability}
+        if stage == 2:
+            out["uv"] = self._uv(doc["uv"], mesh)
+            if doc.get("material_preview"):
+                out["material_preview"]=self._preview_materials(doc["material_preview"],mesh,doc["base_color"]["sha256"])
+            self._boundary_shapes(doc["edge_shapes"])
+            out["locks"] = {"uv":doc["uv"]["sha256"],"edge_shapes":doc["edge_shapes"]["sha256"]}
+        else:
+            if doc["uv"]["sha256"] != uv_hash or doc["edge_shapes"]["sha256"] != edge_hash:
+                raise ValueError("stage 3 must preserve stage 2 UV and edge shapes")
+            self._file(doc["uv"])
+            self._boundary_shapes(doc["edge_shapes"])
+            if doc.get("preview_pose"):
+                out["preview_pose"]=self._preview_pose(doc["preview_pose"],mesh,geometry_hash)
+            out["lighting"] = self._lighting(doc["lighting"],"reference_pose_display" if "preview_pose" in out else "native_display")
+            self._file(doc["lighting_solution"])
+            out["locks"] = {"lighting_solution":doc["lighting_solution"]["sha256"],"lighting_preview":doc["lighting"]["sha256"]}
+        return out
+
+    def _prepare(self, manifest):
+        p = self.editor.path(manifest)
+        if p.stat().st_size > MAX_UI:
+            raise ValueError("manifest too large")
+        content = p.read_bytes()
+        j = json.loads(content.decode("utf-8-sig"))
+        if j.get("schema") != SCHEMA:
+            raise ValueError("invalid production manifest")
+        run = _id(j["run_id"])
+        _id(j["version"])
+        geometry_path = self._file(j["geometry_review"])
+        from .editor_server import Editor
+        check_editor = Editor(self.editor.workspace)
+        check_editor.open(geometry_path.relative_to(self.editor.workspace).as_posix())
+        mesh = check_editor.need().get("mesh_viewer")
+        if not mesh:
+            raise ValueError("production review requires completed native stage 1 geometry")
+        geom_hash = j["geometry_review"]["sha256"]
+        fingerprints = {1:digest({"stage":1,"run_id":run,"geometry_review_sha256":geom_hash})}
+        stages = {}
+        if j.get("stage2"):
+            doc = self._json(j["stage2"])
+            stages[2] = self._stage(2, doc, mesh, geom_hash)
+            fingerprints[2] = digest({"stage":2,"run_id":run,"geometry_review_sha256":geom_hash,"candidate_sha256":j["stage2"]["sha256"]})
+        if j.get("stage3"):
+            if 2 not in stages:
+                raise ValueError("stage 3 requires the selected stage 2 candidate")
+            doc = self._json(j["stage3"])
+            stages[3] = self._stage(3, doc, mesh, geom_hash, stages[2]["locks"]["uv"], stages[2]["locks"]["edge_shapes"])
+            # Base color must be the actual selected stage 2 artifact, not a new palette.
+            if doc["base_color"]["sha256"] != self._json(j["stage2"])["base_color"]["sha256"]:
+                raise ValueError("stage 3 cannot change base color")
+            fingerprints[3] = digest({"stage":3,"run_id":run,"stage2":fingerprints[2],"candidate_sha256":j["stage3"]["sha256"]})
+        result = {
+            "manifest_version":j["version"], "manifest_sha256":hashlib.sha256(content).hexdigest(),
+            "run_id":run, "geometry_path":geometry_path.relative_to(self.editor.workspace).as_posix(),
+            "fingerprints":fingerprints, "stages":stages, "geometry_review_sha256":geom_hash,
+            "mesh": {"triangles":mesh["triangles"], **mesh["frames"]["neutral"],"triangle_count":mesh["triangle_count"]},
+        }
+        if len(canonical(result)) > MAX_UI:
+            raise ValueError("aggregate review assets too large; use compact review crops")
+        return result
+
+    def open(self, manifest):
+        result = self._prepare(manifest)
+        versions = self.editor.path("production-versions")
+        versions.mkdir(exist_ok=True)
+        ledger_path = self.editor.path("production-versions/" + digest([result["run_id"],result["manifest_version"]]) + ".json")
+        record = {"run_id":result["run_id"],"version":result["manifest_version"],"manifest_sha256":result["manifest_sha256"]}
+        try:
+            with ledger_path.open("x",encoding="utf8") as f:
+                json.dump(record,f,ensure_ascii=False)
+        except FileExistsError:
+            if json.loads(ledger_path.read_text("utf8")) != record:
+                raise ValueError("candidate version already exists with different content; publish a new version")
+        self.editor.open(result["geometry_path"])
+        self.active = result
+        self.manifest = manifest
+        self.manifest_sha = result["manifest_sha256"]
+        return self._status(result)
+
+    def _need(self):
+        if not self.active:
+            raise ValueError("open a production manifest first")
+        # Each version is immutable. An Agent must open a NEW manifest when it iterates.
+        prepared = self._prepare(self.manifest)
+        if prepared["manifest_sha256"] != self.manifest_sha:
+            raise ValueError("manifest changed in place; publish and open a new version")
+        if self.editor.document != self.active["geometry_path"]:
+            raise ValueError("geometry editor is on a different review; reopen this production manifest")
+        self.active = prepared
+        return prepared
+
+    def _approved(self, a):
+        approved = {}
+        directory = self.editor.path("production-reviews")
+        for stage, key in a["fingerprints"].items():
+            for path in directory.glob(f"{key}-*.json") if directory.is_dir() else ():
+                try:
+                    safe = self.editor.path(path.relative_to(self.editor.workspace).as_posix())
+                    row = json.loads(safe.read_text("utf8"))
+                    if row["schema"] == "FaceFit-production-review-v1" and row["fingerprint"] == key and row["run_id"] == a["run_id"] and row["stage"] == stage and row["decision"] == "approve" and row["confirmed"] is True and row["reviewer"] in ("human", "designated_verifier"):
+                        approved[stage] = row
+                        break
+                except (KeyError, ValueError, OSError, TypeError):
+                    continue
+        # Downstream locks are valid only for this exact approved upstream chain.
+        for stage in (2,3):
+            if stage in approved and any(k not in approved for k in range(1,stage)):
+                del approved[stage]
+        return approved
+
+    @staticmethod
+    def _lock_assets(a,stage):
+        if stage == 1:
+            return {"geometry_review":a["geometry_review_sha256"]}
+        return a["stages"].get(stage,{}).get("locks",{})
+    def status(self):
+        return self._status(self._need())
+
+    def _status(self,a):
+        approved = self._approved(a)
+        return {"run_id":a["run_id"],"version":a["manifest_version"],"manifest_sha256":a["manifest_sha256"],
+                "stages":{str(k):{"available":k in a["fingerprints"],"approved":k in approved,"fingerprint":a["fingerprints"].get(k),
+                    "frozen_if_approved":LOCKS.get(k,[]),"frozen_assets":self._lock_assets(a,k) if k in approved else {},"version":a["stages"].get(k,{}).get("version"),"source_video_availability":a["stages"].get(k,{}).get("source_video_availability")} for k in range(1,5)},
+                "note":"Approval records are explicit reviewer declarations; no image metric or Agent proposal implies approval."}
+
+    def payload(self, embedded):
+        a = self._need()
+        status = self._status(a)
+        geometry_html = self.editor.html(embedded=embedded).replace("</head>", "<style>body{padding:10px}body>h1,body>p:first-of-type{display:none}.meshStage{height:min(53vh,510px);min-height:300px}.meshPane{top:12px}</style></head>",1)
+        return {"geometry_html":geometry_html,"status":status,"mesh":a["mesh"],"stage_data":a["stages"],"embedded":embedded}
+
+    def html(self, embedded=False):
+        data = canonical(self.payload(embedded)).decode("utf8").replace("<", "\\u003c")
+        return Path(__file__).with_name("template_production.html").read_text("utf8").replace("__PRODUCTION_DATA__",data)
+
+    def decision(self, stage, fingerprint, reviewer, decision, feedback="", confirmed=False, reference_selections=None):
+        a = self._need()
+        if stage not in (1,2,3) or a["fingerprints"].get(stage) != fingerprint:
+            raise ValueError("stale or unavailable stage")
+        if reviewer not in ("human","designated_verifier") or decision not in ("feedback","approve"):
+            raise ValueError("explicit reviewer and decision required")
+        if not isinstance(feedback,str) or len(feedback)>5000:
+            raise ValueError("feedback must be at most 5000 characters")
+        approved = self._approved(a)
+        if decision == "approve" and (confirmed is not True or any(k not in approved for k in range(1,stage))):
+            raise ValueError("explicit approval and exact upstream locks required")
+        if stage == 1 and decision == "approve" and self.editor.targets:
+            raise ValueError("stage 1 has unsolved 3D target preview; clear it or publish the solved candidate")
+        if reference_selections is not None:
+            if stage != 3 or not isinstance(reference_selections,list) or len(reference_selections)>20:
+                raise ValueError("invalid frame-selection feedback")
+            valid = {v["id"] for v in a["stages"][3]["views"]}
+            ids = set()
+            for row in reference_selections:
+                if set(row) != {"id","state"} or row["id"] not in valid or row["id"] in ids or row["state"] not in ("use","exclude","undecided"):
+                    raise ValueError("invalid or duplicate frame selection")
+                ids.add(row["id"])
+        record = {"schema":"FaceFit-production-review-v1","run_id":a["run_id"],"manifest_sha256":a["manifest_sha256"],"stage":stage,"fingerprint":fingerprint,
+                  "reviewer":reviewer,"decision":decision,"confirmed":confirmed,"feedback":feedback,"reference_selections":reference_selections or [],
+                  "frozen":LOCKS[stage] if decision=="approve" else [],"frozen_assets":self._lock_assets(a,stage) if decision=="approve" else {},"created_at":datetime.now(timezone.utc).isoformat()}
+        directory = self.editor.path("production-reviews")
+        directory.mkdir(exist_ok=True)
+        file = directory / f"{fingerprint}-{uuid4().hex}.json"
+        with file.open("x",encoding="utf8") as f:
+            json.dump(record,f,ensure_ascii=False,indent=2)
+        return {"file":file.relative_to(self.editor.workspace).as_posix(),"status":self._status(a)}
+
+
+def register_production(m, editor):
+    p = ProductionReview(editor)
+    ro = ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
+    rw = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False)
+
+    @m.resource(URI,name="FaceFit 四阶段审核",mime_type="text/html;profile=mcp-app",meta={"ui":{"prefersBorder":False}})
+    def production_app()->str:
+        """Open the actual selected local candidate in the four-stage editor."""
+        return p.html(embedded=True)
+
+    @m.tool(meta={"ui":{"resourceUri":URI,"visibility":["model","app"]},"ui/resourceUri":URI},annotations=rw)
+    def production_open(manifest:str)->dict:
+        """Open a workspace-relative immutable production manifest. New Agent iterations use a new version; no approval inferred."""
+        return p.open(manifest)
+
+    @m.tool(annotations=ro)
+    def production_status()->dict:
+        """Read exact available candidates and explicit stage approval locks."""
+        return p.status()
+
+    @m.tool(annotations=ro)
+    def production_current()->dict:
+        """Refresh a live MCP App with the current published candidate, after the Agent has opened the new manifest."""
+        return p.payload(embedded=True)
+
+    @m.tool(annotations=rw)
+    def production_export_html(file:str)->dict:
+        """Export the current review as an offline HTML snapshot. The snapshot never claims to auto-refresh."""
+        return editor.write_new(file,p.html())
+
+    @m.tool(annotations=rw)
+    def production_record_review(stage:int,fingerprint:str,reviewer:Literal["human","designated_verifier"],decision:Literal["feedback","approve"],feedback:str="",confirmed:bool=False,reference_selections:list[dict]|None=None)->dict:
+        """Write an immutable review/feedback record. Approval requires explicit reviewer confirmation and the exact upstream candidate locks; this tool does not assess quality."""
+        return p.decision(stage,fingerprint,reviewer,decision,feedback,confirmed,reference_selections)
+    return p

@@ -180,6 +180,8 @@ def make_server(workspace:Path,models=None,engine_python=None,gnm_source=None):
     from .workflow import register
     import sys
     register(m,e,models,engine_python or sys.executable,gnm_source)
+    from .production import register_production
+    register_production(m,e)
     return m
 def main():
     import sys

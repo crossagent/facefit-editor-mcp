@@ -13,12 +13,14 @@ requires-python = ">=3.12"
 dependencies = ["mcp>=1.26,<2"]
 
 [project.optional-dependencies]
+checkzone = ["numpy>=2", "scipy>=1.13", "Pillow>=10", "opencv-python-headless>=4.9"]
 engine = [
   "google-gnm[predict] @ git+https://github.com/google/GNM.git@aa3c1150a8b0ab75304cd8784a840accb5a47f0c",
   "huggingface-hub>=0.30", "pillow", "numpy"
 ]
 [project.scripts]
 facefit-editor = "facefit_editor.editor_server:main"
+facefit-checkzone = "facefit_editor.checkzone:main"
 facefit-engine = "facefit_editor.engine:main"
 facefit-fetch-models = "facefit_editor.models:main"
 
