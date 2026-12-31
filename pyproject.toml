@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "facefit-editor-mcp"
+version = "0.1.0"
+description = "Local, human-in-the-loop 3D face review and fitting MCP for Google GNM"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE","NOTICE"]
+requires-python = ">=3.12"
+dependencies = ["mcp>=1.26,<2"]
+
+[project.optional-dependencies]
+engine = [
+  "google-gnm[predict] @ git+https://github.com/google/GNM.git@aa3c1150a8b0ab75304cd8784a840accb5a47f0c",
+  "huggingface-hub>=0.30", "pillow", "numpy"
+]
+[project.scripts]
+facefit-editor = "facefit_editor.editor_server:main"
+facefit-engine = "facefit_editor.engine:main"
+facefit-fetch-models = "facefit_editor.models:main"
+
+[tool.setuptools.packages.find]
+include = ["facefit_editor*"]
+[tool.setuptools.package-data]
+facefit_editor = ["*.html"]

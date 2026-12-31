@@ -1,0 +1,10 @@
+FaceFit Editor MCP
+Copyright 2026 crossagent
+
+FaceFit is an independent editor and workflow wrapper, not a Google product.
+It depends on Google GNM, GLR, and GMR, distributed by Google LLC under Apache-2.0.
+No Google model weights or GNM implementation are redistributed in this repository.
+Google GNM and official model cards: https://github.com/google/GNM
+https://huggingface.co/google/gnm-v4
+https://huggingface.co/google/glr-v4
+https://huggingface.co/google/gmr-v4
