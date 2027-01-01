@@ -44,13 +44,13 @@ def model_info(model_dir: Path):
         raise ValueError("official V4 model assets missing; run fetch-models or supply --models")
     m = gnm_numpy.GNM.from_custom_file(model_files[0])
     gnm_loader.register_fitter_vertex_groups(m)
-    meta = json.loads(model_files[1].read_text())
+    meta = json.loads(model_files[1].read_text(encoding="utf-8"))
     sig = next(s for s in meta["signatures"] if s["signature_name"] == meta["default_signature"])
     idx = np.asarray(next(t for t in sig["tasks"] if t["name"] == "landmarks")["landmarks"]["landmark_indices"])
     if len(idx) != 729 or len(set(idx)) != 729 or m.num_vertices != 17821:
         raise ValueError("expected GNM Head V4 and 729 GLR indices")
     fp = {"glr_metadata_sha256": sha(model_files[1]), "gnm_head_sha256": sha(model_files[0])}
-    return m, idx, fp, {str(p.relative_to(model_dir)): sha(p) for p in model_files}
+    return m, idx, fp, {p.relative_to(model_dir).as_posix(): sha(p) for p in model_files}
 
 
 def extract(p):
@@ -103,7 +103,7 @@ def prepare(run: Path, manifest: Path, model_dir: Path):
             dict(
                 id=f"photo-{i + 1:02d}",
                 kind="photo",
-                file=str(dst.relative_to(run)),
+                file=dst.relative_to(run).as_posix(),
                 sha256=sha(dst),
                 native_wh=[w, h],
                 scale=scale,
@@ -157,9 +157,9 @@ def restore_initial(z):
 
 def fit(run: Path, model_dir: Path):
     m, idx, fp, digests = model_info(model_dir)
-    if json.loads((run / "model-fingerprint.json").read_text()) != digests:
+    if json.loads((run / "model-fingerprint.json").read_text(encoding="utf-8")) != digests:
         raise ValueError("model weights changed since prepare")
-    manifest_record = json.loads((run / "inputs.json").read_text())
+    manifest_record = json.loads((run / "inputs.json").read_text(encoding="utf-8"))
     rows = manifest_record["fit"]
     for row in rows:
         if sha(run / row["file"]) != row["sha256"]:

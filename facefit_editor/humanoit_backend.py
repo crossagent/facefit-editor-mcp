@@ -25,6 +25,7 @@ from mcp.client.stdio import stdio_client
 from .checkzone_projection import DEFAULT_LAB_DIZENZO_POLICY, extract_edges, validate_canny_policy
 from .editor_server import Editor
 from .production import ProductionReview, canonical
+from .skin_edges import DEFAULT_MASKED_LAB_POLICY, compare_aligned_skin, score_aligned_zones
 
 
 def write_artifact(workspace: Path, rel_path: str, payload: bytes | dict[str, Any]) -> dict[str, str]:
@@ -252,6 +253,150 @@ def build_stage1_geometry_review(
     return write_artifact(ws, f"{base_dir}/geometry-{version}.json", doc)
 
 
+def _png_bytes(arr: np.ndarray, mode: str | None = None) -> bytes:
+    buf = io.BytesIO()
+    Image.fromarray(arr, mode=mode).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def build_stage2_check_zones(
+    workspace: Path | str,
+    *,
+    run_id: str,
+    version: str,
+    triangles_sha256: str,
+    zones_def: list[dict[str, Any]],
+    views_skin: list[dict[str, Any]],
+    policy: dict[str, Any] | None = None,
+) -> tuple[dict[str, str], dict[str, Any]]:
+    """Build immutable FaceFit-stage-checkzones-v1 aligned skin BaseColor evidence.
+
+    Each item in `views_skin` provides:
+      - id: view ID matching Stage 2 view
+      - original_rgb: HxWx3 uint8 array
+      - skin_rgba: HxWx4 uint8 skin-only emission RGBA (non-skin meshes depth-occluded)
+      - visible_skin: HxW bool mask (frozen skin material visibility)
+      - frozen_coverage: HxW bool mask (frozen geometry coverage; validated == skin_rgba[:,:,3]==255)
+      - optional source_visibility: HxW bool mask (externally reviewed unoccluded photo pixels)
+      - zone_masks: dict[zone_id, HxW bool mask] projected from frozen 3D Check Zones
+    """
+    ws = Path(workspace).resolve()
+    pol = policy or DEFAULT_MASKED_LAB_POLICY
+    radius_px = float(pol.get("radius_px", 3.0))
+    cz_dir = f"candidates/{run_id}/{version}/checkzones"
+
+    zones_out = [
+        {
+            "id": z["id"],
+            "label": z.get("label") or z["id"],
+            "triangle_ids": [int(i) for i in z["triangle_ids"]],
+            "abstain": bool(z.get("abstain", z["id"].startswith("ear"))),
+        }
+        for z in zones_def
+    ]
+    abstain_prefixes = tuple(z["id"] for z in zones_out if z["abstain"])
+
+    views_out = []
+    summary_rows = []
+    for item in views_skin:
+        vid = item["id"]
+        orig_rgb = np.asarray(item["original_rgb"], dtype=np.uint8)
+        skin_rgba = np.asarray(item["skin_rgba"], dtype=np.uint8)
+        vis_skin = np.asarray(item["visible_skin"], dtype=bool)
+        frozen_cov = np.asarray(item["frozen_coverage"], dtype=bool)
+        src_vis = np.asarray(item["source_visibility"], dtype=bool) if item.get("source_visibility") is not None else None
+        zone_masks = item["zone_masks"]
+
+        a, b, support, gradient = compare_aligned_skin(
+            orig_rgb, skin_rgba, vis_skin, frozen_cov, source_visibility=src_vis, policy=pol
+        )
+        scored = score_aligned_zones(
+            a, b, support, gradient, zone_masks, radius_px=radius_px, abstain_prefixes=abstain_prefixes
+        )
+
+        # Render dimmed aligned-support comparison image (zero non-skin/hole edges!)
+        comp = np.zeros_like(orig_rgb)
+        comp[support] = (orig_rgb[support].astype(np.float32) * 0.28).astype(np.uint8)
+        comp[a] = [65, 200, 255]
+        comp[b] = [255, 92, 82]
+        comp[a & b] = [255, 245, 190]
+
+        support_ref = write_artifact(ws, f"{cz_dir}/{vid}-support.png", _png_bytes(support.astype(np.uint8) * 255, "L"))
+        skin_ref = write_artifact(ws, f"{cz_dir}/{vid}-skin-unlit.png", _png_bytes(skin_rgba, "RGBA"))
+        canny_ref = write_artifact(ws, f"{cz_dir}/{vid}-aligned-canny.png", _png_bytes(comp, "RGB"))
+
+        regions_out = []
+        for z in zones_out:
+            zid = z["id"]
+            zmask = np.asarray(zone_masks[zid], dtype=bool)
+            restricted = support & gradient & zmask
+            mref = write_artifact(ws, f"{cz_dir}/{vid}-zone-{zid}.png", _png_bytes(restricted.astype(np.uint8) * 255, "L"))
+            zinfo = scored["zones"][zid]
+            regions_out.append({
+                "zone": zid,
+                "mask": mref,
+                "status": zinfo["status"],
+                "metrics": {
+                    "support_pixels": zinfo["support_pixels"],
+                    "target_edges": zinfo["target_edges"],
+                    "model_edges": zinfo["model_edges"],
+                    "target_recall": zinfo["target_recall"],
+                    "reverse_precision": zinfo["reverse_precision"],
+                    "f1": zinfo["f1"],
+                },
+            })
+        views_out.append({
+            "id": vid,
+            "support_mask": support_ref,
+            "skin_render": skin_ref,
+            "aligned_canny": canny_ref,
+            "macro_active_zones": scored["macro_active_zones"],
+            "regions": regions_out,
+        })
+        summary_rows.append({"view_id": vid, **scored})
+
+    # Aggregate per-zone macro across all frames
+    per_zone_macro: dict[str, dict[str, Any]] = {}
+    for z in zones_out:
+        zid = z["id"]
+        if z["abstain"]:
+            per_zone_macro[zid] = {"status": "pending_occlusion", "target_recall": None, "reverse_precision": None, "f1": None}
+            continue
+        rs = [r["zones"][zid]["target_recall"] for r in summary_rows if r["zones"][zid]["target_recall"] is not None]
+        ps = [r["zones"][zid]["reverse_precision"] for r in summary_rows if r["zones"][zid]["reverse_precision"] is not None]
+        fs = [r["zones"][zid]["f1"] for r in summary_rows if r["zones"][zid]["f1"] is not None]
+        per_zone_macro[zid] = {
+            "status": "diagnostic_unconfirmed" if fs else "insufficient_support",
+            "frames_scored": len(fs),
+            "target_recall": round(float(np.mean(rs)), 5) if rs else None,
+            "reverse_precision": round(float(np.mean(ps)), 5) if ps else None,
+            "f1": round(float(np.mean(fs)), 5) if fs else None,
+        }
+
+    doc = {
+        "schema": "FaceFit-stage-checkzones-v1",
+        "benchmark": "FaceFit-skin-basecolor-v002-aligned",
+        "triangles_sha256": triangles_sha256,
+        "skin_only": True,
+        "edge_mode": pol.get("mode", "masked_lab_dizenzo"),
+        "canny_policy": pol,
+        "official_score": None,
+        "approval": False,
+        "zones": zones_out,
+        "views": views_out,
+    }
+    cz_ref = write_artifact(ws, f"{cz_dir}/checkzones-{version}.json", doc)
+    diag = {
+        "benchmark": doc["benchmark"],
+        "edge_mode": doc["edge_mode"],
+        "official_score": None,
+        "approval": False,
+        "per_zone_macro": per_zone_macro,
+        "views": summary_rows,
+    }
+    return cz_ref, diag
+
+
 def publish_humanoit_candidate(
     workspace: Path | str,
     *,
@@ -266,6 +411,8 @@ def publish_humanoit_candidate(
     source_video_path: str | None = None,
     source_video_reference_path: str | None = None,
     canny_policy: dict[str, Any] | None = None,
+    check_zones_ref: dict[str, str] | None = None,
+    check_zones_diagnostics: dict[str, Any] | None = None,
     stage3_lights: dict[str, Any] | None = None,
     stage3_lighting_solution: dict[str, Any] | None = None,
     export_html_path: str | None = None,
@@ -394,6 +541,7 @@ def publish_humanoit_candidate(
                 "version": version,
                 "canny_policy": pol,
                 "views": diag_rows,
+                **({"check_zones_diagnostics": check_zones_diagnostics} if check_zones_diagnostics is not None else {}),
                 "human_approval_required": True,
             },
         )
@@ -415,6 +563,7 @@ def publish_humanoit_candidate(
             "stage": 2,
             "render_mode": "unlit_base_color",
             "canny_mode": "unlit_material_vs_video",
+            **({"check_zones": check_zones_ref} if check_zones_ref is not None else {}),
             "views": stage2_views,
         }
         stage2_ref = write_artifact(ws, f"{cand_dir}/stage2-{version}.json", stage2_doc)

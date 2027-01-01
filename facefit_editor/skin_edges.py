@@ -34,6 +34,167 @@ def masked_canny(gray,valid):
     gx=np.clip(np.rint(gx),-32767,32767).astype('int16');gy=np.clip(np.rint(gy),-32767,32767).astype('int16')
     return (cv2.Canny(gx,gy,40,100)>0)&enough,enough
 
+DEFAULT_MASKED_LAB_POLICY={
+    "mode":"masked_lab_dizenzo",
+    "bilateral":[7,28.0,28.0],
+    "gaussian":[5,5,1.2],
+    "lab_weights":[1.0,2.0,0.7],
+    "thresholds":[30,78],
+    "l2_gradient":True,
+    "radius_px":3.0,
+}
+
+def _pad_outside_support(rgb,valid,steps=6):
+    """Fill pixels outside valid strictly from valid neighbors so filters never see hole values."""
+    arr=np.asarray(rgb,dtype=np.float32)
+    mask=np.asarray(valid,dtype=bool).copy()
+    out=arr*mask[...,None]
+    k=np.ones((3,3),np.float32)
+    for _ in range(max(1,int(steps))):
+        if mask.all():break
+        w=cv2.filter2D(mask.astype(np.float32),cv2.CV_32F,k,borderType=cv2.BORDER_CONSTANT)
+        fill=(~mask)&(w>0)
+        if not fill.any():break
+        for c in range(out.shape[2]):
+            s=cv2.filter2D(out[:,:,c],cv2.CV_32F,k,borderType=cv2.BORDER_CONSTANT)
+            out[:,:,c]=np.where(fill,s/np.maximum(w,1e-8),out[:,:,c])
+        mask|=fill
+    return np.clip(np.rint(out),0,255).astype(np.uint8)
+
+def _masked_plane_gradients(channel_f32,valid):
+    """Normalized local-plane derivatives near support boundaries; Sobel inside 5x5 core."""
+    v=valid.astype(np.float32);p=np.asarray(channel_f32,dtype=np.float32)*v
+    def filt(x,k):return cv2.filter2D(x,cv2.CV_32F,k,borderType=cv2.BORDER_CONSTANT)
+    ww=filt(v,K);n=np.maximum(ww,1e-8)
+    mx=filt(v,K*XX);my=filt(v,K*YY);mxx=filt(v,K*XX*XX);mxy=filt(v,K*XX*YY);myy=filt(v,K*YY*YY)
+    t=filt(p,K);tx=filt(p,K*XX);ty=filt(p,K*YY)
+    A=mxx-mx*mx/n;B=mxy-mx*my/n;C=myy-my*my/n;U=tx-mx*t/n;V=ty-my*t/n;det=A*C-B*B
+    enough=(filt(v,np.ones((3,3),np.float32))>=4)&(det>1e-5)&valid
+    gx=np.where(enough,8.0*(U*C-V*B)/np.maximum(det,1e-12),0.0)
+    gy=np.where(enough,8.0*(V*A-U*B)/np.maximum(det,1e-12),0.0)
+    core=cv2.erode(valid.astype('uint8'),np.ones((5,5),np.uint8),borderType=cv2.BORDER_CONSTANT,borderValue=0)>0
+    gx[core]=cv2.Sobel(channel_f32,cv2.CV_32F,1,0,ksize=3)[core]
+    gy[core]=cv2.Sobel(channel_f32,cv2.CV_32F,0,1,ksize=3)[core]
+    return gx,gy,enough
+
+def masked_lab_dizenzo_canny(rgb,valid,policy=None):
+    """Hole-invariant CIELAB Di Zenzo Canny strictly inside the aligned skin support.
+
+    Pixels outside `valid` are overwritten strictly by support-interior diffusion
+    before smoothing, so black/white/textured holes outside `valid` yield zero
+    spurious boundary edges while preserving equiluminant lip/brow pigment edges.
+    """
+    pol={**DEFAULT_MASKED_LAB_POLICY,**(policy or {})}
+    rgb=np.asarray(rgb);valid=np.asarray(valid,dtype=bool)
+    if rgb.ndim==2:rgb=cv2.cvtColor(rgb,cv2.COLOR_GRAY2RGB)
+    if rgb.ndim!=3 or rgb.shape[2]!=3 or rgb.dtype!=np.uint8 or rgb.shape[:2]!=valid.shape:
+        raise ValueError("rgb/support mismatch")
+    d,sc,ss=pol.get("bilateral",[7,28.0,28.0])
+    gx_k,gy_k,sigma=pol.get("gaussian",[5,5,1.2])
+    wL,wa,wb=map(float,pol.get("lab_weights",[1.0,2.0,0.7]))
+    lo,hi=pol.get("thresholds",[30,78])
+    l2=bool(pol.get("l2_gradient",True))
+    if not (0<=lo<hi<=255 and int(d)>0 and float(sc)>0 and float(ss)>0 and all(w>=0 for w in (wL,wa,wb)) and (wL+wa+wb)>0):
+        raise ValueError("invalid masked_lab_dizenzo policy")
+    pad_steps=max(int(d)//2,int(max(gx_k,gy_k))//2)+3
+    padded=_pad_outside_support(rgb,valid,steps=pad_steps)
+    sm=cv2.GaussianBlur(cv2.bilateralFilter(padded,int(d),float(sc),float(ss)),(int(gx_k),int(gy_k)),float(sigma))
+    lab=cv2.cvtColor(sm,cv2.COLOR_RGB2LAB).astype(np.float32)
+    gxL,gyL,enough=_masked_plane_gradients(lab[:,:,0],valid)
+    gxa,gya,_=_masked_plane_gradients(lab[:,:,1],valid)
+    gxb,gyb,_=_masked_plane_gradients(lab[:,:,2],valid)
+    gxL*=wL;gyL*=wL;gxa*=wa;gya*=wa;gxb*=wb;gyb*=wb
+    gxx=gxL*gxL+gxa*gxa+gxb*gxb;gyy=gyL*gyL+gya*gya+gyb*gyb;gxy=gxL*gyL+gxa*gya+gxb*gyb
+    diff=gxx-gyy;lam=0.5*(gxx+gyy+np.sqrt(diff*diff+4.0*gxy*gxy))
+    mag=np.sqrt(np.maximum(lam,0.0));theta=0.5*np.arctan2(2.0*gxy,diff)
+    dx=np.clip(np.rint(mag*np.cos(theta)),-32767,32767).astype('int16')
+    dy=np.clip(np.rint(mag*np.sin(theta)),-32767,32767).astype('int16')
+    return (cv2.Canny(dx,dy,lo,hi,L2gradient=l2)>0)&enough,enough
+
+def compare_aligned_skin(source,render,skin_role,coverage,source_visibility=None,policy=None):
+    """Compare source RGB and skin-only emission RGBA on an exact aligned support."""
+    pol=policy or DEFAULT_MASKED_LAB_POLICY
+    mode=pol.get("mode","masked_lab_dizenzo")
+    if mode=="masked_gray":
+        return compare_images(source,render,skin_role,coverage,source_visibility)
+    if mode!="masked_lab_dizenzo":
+        raise ValueError(f"unsupported aligned skin edge mode: {mode}")
+    source=np.asarray(source);render=np.asarray(render);s=np.asarray(skin_role,dtype=bool);c=np.asarray(coverage,dtype=bool)
+    if source.shape!=(*s.shape,3) or render.shape!=(*s.shape,4) or c.shape!=s.shape:
+        raise ValueError("viewport shape mismatch")
+    if not np.array_equal(render[:,:,3]==255,c):
+        raise ValueError("candidate changed frozen geometry coverage")
+    valid=s&c
+    if source_visibility is not None:
+        vis=np.asarray(source_visibility,dtype=bool)
+        if vis.shape!=s.shape:raise ValueError("source visibility size mismatch")
+        valid&=vis
+    a,g=masked_lab_dizenzo_canny(source,valid,pol)
+    b,gg=masked_lab_dizenzo_canny(render[:,:,:3],valid,pol)
+    if not np.array_equal(g,gg):raise ValueError("gradient support mismatch")
+    return a,b,valid,g
+
+def score_aligned_zones(src_edges,ren_edges,support,gradient,zone_masks,*,radius_px=3.0,abstain_prefixes=("ear",),min_pixels=40):
+    """Compute per-zone diagnostic Recall/Precision/F1 strictly inside aligned skin support.
+
+    Occlusion-prone zones (e.g. ear-*) abstain explicitly so they never distort macro averages.
+    All metrics are diagnostic only (official_score=None, approval=False).
+    """
+    src=np.asarray(src_edges,dtype=bool);ren=np.asarray(ren_edges,dtype=bool)
+    base=np.asarray(support,dtype=bool)&np.asarray(gradient,dtype=bool)
+    per_zone={}
+    recalls,precs,f1s=[],[],[]
+    active_ids,abstained_ids=[],[]
+    for zid,zmask in zone_masks.items():
+        zm=np.asarray(zmask,dtype=bool)
+        if zm.shape!=base.shape:raise ValueError(f"zone mask shape mismatch for {zid}")
+        restricted=base&zm
+        px_count=int(restricted.sum())
+        a=src&restricted;b=ren&restricted
+        na,nb=int(a.sum()),int(b.sum())
+        if any(zid.startswith(p) for p in abstain_prefixes):
+            abstained_ids.append(zid)
+            per_zone[zid]={"status":"pending_occlusion","support_pixels":px_count,"target_edges":na,"model_edges":nb,"target_recall":None,"reverse_precision":None,"f1":None}
+            continue
+        if px_count<min_pixels or na==0:
+            per_zone[zid]={"status":"insufficient_support" if px_count<min_pixels else "no_target_edges","support_pixels":px_count,"target_edges":na,"model_edges":nb,"target_recall":None,"reverse_precision":None,"f1":None}
+            continue
+        if nb==0:
+            rec,prec,f1=0.0,None,0.0
+        else:
+            da=cv2.distanceTransform((~a).astype('uint8'),cv2.DIST_L2,cv2.DIST_MASK_PRECISE)
+            db=cv2.distanceTransform((~b).astype('uint8'),cv2.DIST_L2,cv2.DIST_MASK_PRECISE)
+            rec=float((db[a]<=radius_px).mean())
+            prec=float((da[b]<=radius_px).mean())
+            f1=2.0*rec*prec/(rec+prec) if (rec+prec) else 0.0
+        active_ids.append(zid)
+        recalls.append(rec)
+        if prec is not None:precs.append(prec)
+        f1s.append(f1)
+        per_zone[zid]={
+            "status":"diagnostic_unconfirmed",
+            "support_pixels":px_count,
+            "target_edges":na,
+            "model_edges":nb,
+            "target_recall":round(rec,5),
+            "reverse_precision":round(prec,5) if prec is not None else None,
+            "f1":round(f1,5),
+        }
+    return {
+        "official_score":None,
+        "approval":False,
+        "diagnostic_only":True,
+        "radius_px":float(radius_px),
+        "active_zone_ids":active_ids,
+        "abstained_zone_ids":abstained_ids,
+        "macro_active_zones":{
+            "target_recall":round(float(np.mean(recalls)),5) if recalls else None,
+            "reverse_precision":round(float(np.mean(precs)),5) if precs else None,
+            "f1":round(float(np.mean(f1s)),5) if f1s else None,
+        },
+        "zones":per_zone,
+    }
+
 def binary(path):
     a=np.array(Image.open(path).convert("L"))
     if not np.all(np.isin(a,[0,255])):raise ValueError("expected binary mask")

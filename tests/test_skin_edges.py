@@ -3,8 +3,19 @@ import asyncio,hashlib,json,sys,unittest,tempfile
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from facefit_editor.skin_edges import masked_canny,compare_images,generate,VERSION
-from facefit_editor.checkzones import filehash,read_geometry
+from facefit_editor.skin_edges import (
+    masked_canny,
+    masked_lab_dizenzo_canny,
+    compare_images,
+    compare_aligned_skin,
+    score_aligned_zones,
+    generate,
+    VERSION,
+)
+from facefit_editor.checkzones import filehash,read_geometry,build_zones_from_anchors,project_check_zones
+from facefit_editor.editor_server import Editor
+from facefit_editor.production import ProductionReview
+from facefit_editor.humanoit_backend import build_stage2_check_zones,publish_humanoit_candidate
 from mcp import ClientSession,StdioServerParameters
 from mcp.client.stdio import stdio_client
 from production_fixture import production_fixture,png
@@ -27,8 +38,8 @@ class TestSkinEdges(unittest.TestCase):
  def test_versioned_generation_pending_and_reject_mix(self):
   with tempfile.TemporaryDirectory() as td:
    root=Path(td);z=root/'zone';z.mkdir()
-   def dump(p,x):p.write_text(json.dumps(x))
-   def png(p,x):Image.fromarray(x).save(p);return {'path':str(p.relative_to(root)),'sha256':filehash(p)}
+   def dump(p,x):p.write_text(json.dumps(x),encoding='utf-8')
+   def png(p,x):Image.fromarray(x).save(p);return {'path':p.relative_to(root).as_posix(),'sha256':filehash(p)}
    a=np.full((96,96,3),128,np.uint8);mask=np.ones((96,96),np.uint8)*255;mask[40:50,40:50]=0
    render=np.dstack([a,mask]);source=png(root/'source.png',a);rr=png(root/'render.png',render);vis=png(root/'mask.png',mask)
    png(z/'region.png',np.ones_like(mask)*255);dump(z/'zone-definition.json',{'geometry_sha256':'g'});zsha=filehash(z/'zone-definition.json')
@@ -45,8 +56,8 @@ def new_backend_fixture(root):
  z=root/'zone';c=root/'curve';z.mkdir();c.mkdir()
  g,vertices,tri,topo=read_geometry(root/'geometry.json')
  assert g['backend']=='humanoit' and 'views' in g and 'images' not in g
- def dump(p,x):p.write_text(json.dumps(x))
- def ref(p):return {'path':str(p.relative_to(root)),'sha256':filehash(p)}
+ def dump(p,x):p.write_text(json.dumps(x),encoding='utf-8')
+ def ref(p):return {'path':p.relative_to(root).as_posix(),'sha256':filehash(p)}
  def save(p,a):Image.fromarray(a).save(p);return ref(p)
  zones={'schema':'FaceFit-3d-check-zone-v1','version':'synthetic-humanoit','geometry_sha256':filehash(root/'geometry.json'),'topology_sha256':topo,'vertex_count':len(vertices),'triangle_count':len(tri),'zones':[{'id':'brow-left','stage':2,'triangle_ids':[230,231]},{'id':'lips','stage':2,'triangle_ids':[540,541]},{'id':'nose-lighting','stage':3,'triangle_ids':[800,801]}]}
  dump(z/'zone-definition.json',zones);sha=filehash(z/'zone-definition.json')
@@ -96,5 +107,65 @@ class TestNewBackendIntegration(unittest.TestCase):
       rpath=root/'skin-evidence'/data['frames'][0]['model']['path'];rpath.write_bytes(b'tampered')
       result=await m.call_tool('checkzone_skin_evidence',{});self.assertTrue(result.isError)
    asyncio.run(run())
+
+ def test_masked_lab_dizenzo_hole_invariance_and_equiluminant_lip(self):
+  y,x=np.mgrid[:96,:96];valid=(x-48)**2+(y-48)**2>14**2
+  skin=np.full((96,96,3),[195,168,155],np.uint8)
+  # Hole with 0 vs 255 must produce 0 edges and bit-identical outputs
+  a0=skin.copy();a0[~valid]=0
+  a1=skin.copy();a1[~valid]=255
+  e0,g0=masked_lab_dizenzo_canny(a0,valid)
+  e1,g1=masked_lab_dizenzo_canny(a1,valid)
+  self.assertEqual(int(e0.sum()),0)
+  np.testing.assert_array_equal(e0,e1)
+  np.testing.assert_array_equal(g0,g1)
+  # Equiluminant crimson-pink lip patch inside valid skin: grayscale misses, masked Lab Di Zenzo catches cleanly
+  lip=skin.copy();lip[60:82,20:44]=[238,142,148];lip[~valid]=0
+  eg,_=masked_canny(np.mean(lip,axis=2).astype(np.uint8),valid)
+  el,gl=masked_lab_dizenzo_canny(lip,valid)
+  self.assertEqual(int(eg.sum()),0)
+  self.assertGreater(int(el.sum()),40)
+  self.assertFalse(el[~valid].any())
+  np.testing.assert_array_equal(g0,gl)
+
+ def test_stage2_integrated_check_zones_and_ear_abstention(self):
+  with tempfile.TemporaryDirectory() as tmp:
+   root=Path(tmp);manifest=production_fixture(root)
+   m=json.loads((root/manifest).read_text(encoding='utf-8'))
+   g,verts,tris,topo=read_geometry(root/m['geometry_review']['path'])
+   cz_def=build_zones_from_anchors(verts,tris,{
+    'lips':{'stage':2,'points_xyz':verts[:1],'radius':0.8,'label':'唇'},
+    'ear-left':{'stage':2,'points_xyz':verts[-1:],'radius':0.8,'label':'左耳'},
+   },geometry_sha256=m['geometry_review']['sha256'])
+   self.assertEqual(len(cz_def['zones']),2)
+   # Build synthetic aligned skin RGB + RGBA with a hole & equiluminant lip block
+   H,W=96,96
+   y,x=np.mgrid[:H,:W];cov=(x-48)**2+(y-48)**2>12**2
+   orig=np.full((H,W,3),[195,168,155],np.uint8);orig[56:80,24:64]=[238,142,148]
+   ren_rgb=orig.copy();ren_rgb[~cov]=0
+   skin_rgba=np.dstack([ren_rgb,cov.astype(np.uint8)*255])
+   zmasks={'lips':(y>=48)&(x>=16)&(x<76),'ear-left':(y<40)&(x<40)}
+   s2=json.loads((root/m['stage2']['path']).read_text(encoding='utf-8'))
+   views_skin=[{'id':v['id'],'original_rgb':orig,'skin_rgba':skin_rgba,'visible_skin':cov,'frozen_coverage':cov,'zone_masks':zmasks} for v in s2['views']]
+   cz_ref,diag=build_stage2_check_zones(root,run_id='run1',version='v2',triangles_sha256=topo,zones_def=cz_def['zones'],views_skin=views_skin)
+   self.assertIsNone(diag['official_score']);self.assertFalse(diag['approval'])
+   self.assertEqual(diag['per_zone_macro']['ear-left']['status'],'pending_occlusion')
+   self.assertIsNone(diag['per_zone_macro']['ear-left']['f1'])
+   self.assertGreater(diag['per_zone_macro']['lips']['f1'],0.95)
+   # Attach to Stage 2 manifest and verify ProductionReview opens, renders, and rejects tampering
+   s2['version']='v2';s2['check_zones']=cz_ref
+   s2_path=root/'stage2-cz.json';s2_path.write_bytes(json.dumps(s2,separators=(',',':'),sort_keys=True).encode('utf-8'))
+   m['version']='v2';m['stage2']={'path':'stage2-cz.json','sha256':filehash(s2_path)}
+   m.pop('stage3',None)
+   m_path=root/'manifest-cz.json';m_path.write_bytes(json.dumps(m,separators=(',',':'),sort_keys=True).encode('utf-8'))
+   pr=ProductionReview(Editor(root))
+   pr.open('manifest-cz.json')
+   payload=pr.payload(False)
+   self.assertIn('check_zones',payload['stage_data'][2])
+   self.assertIn('对齐皮肤 Canny',pr.html())
+   # Tampering with a zone mask must fail integrity
+   bad_mask=root/json.loads((root/cz_ref['path']).read_text(encoding='utf-8'))['views'][0]['regions'][0]['mask']['path']
+   bad_mask.write_bytes(b'tampered')
+   with self.assertRaises(ValueError):pr.status()
 
 if __name__=='__main__':unittest.main()

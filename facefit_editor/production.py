@@ -197,6 +197,79 @@ class ProductionReview:
         self._file(j["contour_source"])
         return j
 
+    def _check_zones(self, ref, mesh, valid_view_ids):
+        j = self._json(ref)
+        tri = base64.b64decode(mesh["triangles"], validate=True)
+        if j.get("schema") != "FaceFit-stage-checkzones-v1" or j.get("triangles_sha256") != hashlib.sha256(tri).hexdigest():
+            raise ValueError("check_zones artifact must use FaceFit-stage-checkzones-v1 bound to frozen native triangles")
+        if j.get("official_score") is not None or j.get("approval") is not False:
+            raise ValueError("check_zones evidence is diagnostic only; official_score must be null and approval false")
+        zones_in = j.get("zones")
+        if not isinstance(zones_in, list) or not 1 <= len(zones_in) <= 32:
+            raise ValueError("check_zones requires 1 to 32 zones")
+        zone_ids = set()
+        zones_out = []
+        tc = mesh["triangle_count"]
+        for z in zones_in:
+            zid = _id(z["id"])
+            if zid in zone_ids:
+                raise ValueError("duplicate check_zone id")
+            zone_ids.add(zid)
+            tids = z.get("triangle_ids")
+            if not isinstance(tids, list) or any(isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < tc for i in tids):
+                raise ValueError(f"invalid triangle_ids in check_zone {zid}")
+            zones_out.append({
+                "id": zid,
+                "label": str(z.get("label") or zid)[:40],
+                "triangle_ids": tids,
+                "abstain": bool(z.get("abstain", zid.startswith("ear"))),
+            })
+        views_in = j.get("views")
+        if not isinstance(views_in, list) or not views_in:
+            raise ValueError("check_zones requires per-view aligned skin evidence")
+        seen_v = set()
+        views_out = {}
+        for v in views_in:
+            vid = _id(v["id"])
+            if vid not in valid_view_ids or vid in seen_v:
+                raise ValueError(f"unknown or duplicate check_zones view: {vid}")
+            seen_v.add(vid)
+            regs_out = {}
+            for r in v.get("regions", []):
+                rz = _id(r["zone"])
+                if rz not in zone_ids:
+                    raise ValueError(f"unknown zone in check_zones view {vid}: {rz}")
+                m = r.get("metrics") or {}
+                regs_out[rz] = {
+                    "zone": rz,
+                    "mask": self._image(r["mask"]),
+                    "status": str(r.get("status") or "pending_human"),
+                    "metrics": {
+                        "support_pixels": int(m["support_pixels"]) if m.get("support_pixels") is not None else None,
+                        "target_edges": int(m["target_edges"]) if m.get("target_edges") is not None else None,
+                        "model_edges": int(m["model_edges"]) if m.get("model_edges") is not None else None,
+                        "target_recall": _n(m["target_recall"]) if m.get("target_recall") is not None else None,
+                        "reverse_precision": _n(m["reverse_precision"]) if m.get("reverse_precision") is not None else None,
+                        "f1": _n(m["f1"]) if m.get("f1") is not None else None,
+                    },
+                }
+            views_out[vid] = {
+                "support_mask": self._image(v["support_mask"]),
+                "skin_render": self._image(v["skin_render"]),
+                "aligned_canny": self._image(v["aligned_canny"]),
+                "macro_active_zones": v.get("macro_active_zones"),
+                "regions": regs_out,
+            }
+        return {
+            "benchmark": str(j.get("benchmark") or "FaceFit-skin-basecolor-v002-aligned"),
+            "skin_only": bool(j.get("skin_only", True)),
+            "edge_mode": str(j.get("edge_mode") or "masked_lab_dizenzo"),
+            "official_score": None,
+            "approval": False,
+            "zones": zones_out,
+            "views": views_out,
+        }
+
     def _lighting(self, ref, coordinate_space="native_display"):
         j = self._json(ref)
         if j.get("schema") != "FaceFit-preview-lights-v1" or j.get("coordinate_space") != coordinate_space:
@@ -343,6 +416,8 @@ class ProductionReview:
             out["uv"] = self._uv(doc["uv"], mesh)
             if doc.get("material_preview"):
                 out["material_preview"] = self._preview_materials(doc["material_preview"], mesh, doc["base_color"]["sha256"])
+            if doc.get("check_zones"):
+                out["check_zones"] = self._check_zones(doc["check_zones"], mesh, seen)
             self._boundary_shapes(doc["edge_shapes"])
             out["locks"] = {"uv": doc["uv"]["sha256"], "edge_shapes": doc["edge_shapes"]["sha256"]}
         else:

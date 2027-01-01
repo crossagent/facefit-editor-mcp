@@ -5,7 +5,16 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
-const [html,output,chrome='C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe']=process.argv.slice(2);
+function detectChrome(){
+ const cands=process.platform==='win32'
+  ?['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe','C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe','C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe']
+  :process.platform==='darwin'
+   ?['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/Applications/Chromium.app/Contents/MacOS/Chromium','/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
+   :['/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'];
+ for(const p of cands)if(fs.existsSync(p))return p;
+ return process.platform==='win32'?cands[0]:'google-chrome';
+}
+const [html,output,chrome=process.env.CHROME_PATH||detectChrome()]=process.argv.slice(2);
 if(!html||!output)throw Error('usage: node browser_acceptance.mjs HTML OUTPUT [Chrome.exe]');
 fs.mkdirSync(output,{recursive:true});
 const profile=fs.mkdtempSync(path.join(os.tmpdir(),'facefit-chrome-'));

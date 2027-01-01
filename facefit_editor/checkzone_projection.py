@@ -88,7 +88,7 @@ def project_draft(root,geometry,definition,source_manifest,out,curve_out):
   if stage==3 and M is not None:crow['gray_render_provenance']={'render_sha256':render_sha,'crop_xyxy':crop}
   for name,mask in masks_from_ids(ids,zones,stage):
    mask &= safe;mask=cv2.erode(mask.astype('uint8'),np.ones((3,3),np.uint8))>0;maskunion|=mask;pixels=int(mask.sum());source=A&mask
-   mref=str((dest/(name+'-mask.png')).relative_to(out));Image.fromarray(mask.astype('uint8')*255).save(out/mref)
+   mref=(dest/(name+'-mask.png')).relative_to(out).as_posix();Image.fromarray(mask.astype('uint8')*255).save(out/mref)
    a=source&coverage;b=B&mask&coverage if B is not None else None;is_ear=name.startswith('ear')
    score=raw_score(a,b) if b is not None and pixels>=40 and not is_ear else None
    row['regions'].append({'zone':name,'pixels':pixels,'target_edges':int(source.sum()),'source_frame_eligible':pixels>=40 and int(source.sum())>=8,'mask_path':mref,'external_visibility':'pending_human','score':score,'score_status':'pending_ear_hair_occlusion' if is_ear else 'diagnostic_unconfirmed' if score else 'pending_exact_render'})

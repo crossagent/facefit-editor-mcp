@@ -99,7 +99,7 @@ def register_checkzone(m,workspace,zone_dir,curve_dir,production_manifest,integr
   s=p['stage_data'][2];l=p['stage_data'][3]
   return {'embedded':embedded,'skin_mode':skin is not None,'editor_enabled':source is not None,'status':status(),'zones':zones['zones'],'frames':frames,'mesh':p['mesh'],'uv':s['uv'],'material_preview':s.get('material_preview'),'texture':s['texture'],'lighting':l['lighting'],'preview_pose':l.get('preview_pose'),'source_canny_policy':e['canny']}
  def html(embedded):
-  return Path(__file__).with_name('template_checkzone.html').read_text().replace('__CHECKZONE_DATA__',canonical(payload(embedded)).decode().replace('<','\\u003c'))
+  return Path(__file__).with_name('template_checkzone.html').read_text(encoding='utf-8').replace('__CHECKZONE_DATA__',canonical(payload(embedded)).decode('utf-8').replace('<','\\u003c'))
  ro=ToolAnnotations(readOnlyHint=True,destructiveHint=False,openWorldHint=False)
  rw=ToolAnnotations(readOnlyHint=False,destructiveHint=False,openWorldHint=False)
  @m.resource(URI,name='FaceFit 三维 Check Zone（新基准）',mime_type='text/html;profile=mcp-app',meta={'ui':{'prefersBorder':False}})
@@ -152,7 +152,7 @@ def register_checkzone(m,workspace,zone_dir,curve_dir,production_manifest,integr
    """Validate 3D region quantity/radius request; explicit confirmation creates independent draft only."""
    ensure_source();load();id='draft-'+hashlib.sha256(canonical(request)).hexdigest()[:16]
    result=create(zpath('zone-definition.json'),geometry,request,drafts/id,confirmed);result['draft_id']=id
-   if confirmed:result['path']=str((drafts/id/'zone-definition.json').relative_to(root))
+   if confirmed:result['path']=(drafts/id/'zone-definition.json').relative_to(root).as_posix()
    return result
   @m.tool(annotations=rw)
   def checkzone_reproject_edit(draft_id:str)->dict:
@@ -165,7 +165,7 @@ def register_checkzone(m,workspace,zone_dir,curve_dir,production_manifest,integr
     return {x.relative_to(base).as_posix():filehash(x) for x in sorted(base.rglob('*')) if x.is_file() and not any(x.is_relative_to(v) for v in exclude)}
    new_lock={'schema':'FaceFit-checkzone-artifact-lock-v1','production_manifest_sha256':filehash(pm),'source_manifest_sha256':filehash(source),'zone_files':hashes(q,[c]),'curve_files':hashes(c)}
    lk=q/'artifact-lock.json'
-   with lk.open('x') as f:json.dump(new_lock,f,separators=(',',':'),sort_keys=True)
+   with lk.open('x',encoding='utf-8') as f:json.dump(new_lock,f,separators=(',',':'),sort_keys=True)
    zroot,croot,integrity,integrity_hash,ledger=q,c,lk,filehash(lk),new_lock
    return {'draft_id':draft_id,'zone_sha256':e['zone_sha256'],'frames':len(e['frames']),'status':'REPROJECTED_PENDING_HUMAN','approved':False}
   @m.tool(annotations=ro)
