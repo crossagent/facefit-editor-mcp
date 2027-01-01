@@ -14,6 +14,41 @@ def source_ref(root,ref):
  if not p.is_relative_to(root) or filehash(p)!=ref['sha256']:raise ValueError('source reference failed integrity')
  return p
 
+DEFAULT_LAB_DIZENZO_POLICY={'mode':'lab_dizenzo_bilateral','bilateral':[7,28.0,28.0],'gaussian':[5,5,1.2],'lab_weights':[1.0,2.0,0.7],'thresholds':[30,78],'l2_gradient':True,'radius_px':3}
+
+def validate_canny_policy(policy):
+ mode=policy.get('mode','gray_gaussian')
+ if mode not in ('gray_gaussian','lab_dizenzo_bilateral'):raise ValueError('invalid Canny mode')
+ lo,hi=policy['thresholds'];kernel=tuple(policy['gaussian'][:2]);sigma=float(policy['gaussian'][2]);radius=float(policy['radius_px'])
+ if not (0<=lo<hi<=255 and all(k>0 and k%2==1 for k in kernel) and sigma>=0 and 0<radius<=10):raise ValueError('invalid fixed Canny policy')
+ if mode=='lab_dizenzo_bilateral':
+  d,sc,ss=policy.get('bilateral',[7,28.0,28.0])
+  wL,wa,wb=policy.get('lab_weights',[1.0,2.0,0.7])
+  if not (int(d)>0 and float(sc)>0 and float(ss)>0 and all(float(w)>=0 for w in (wL,wa,wb)) and (wL+wa+wb)>0):raise ValueError('invalid lab_dizenzo_bilateral Canny policy')
+ return mode,lo,hi,kernel,sigma,radius
+
+def extract_edges(rgb,policy):
+ mode,lo,hi,kernel,sigma,_=validate_canny_policy(policy)
+ if mode=='gray_gaussian':
+  gray=cv2.cvtColor(rgb,cv2.COLOR_RGB2GRAY) if rgb.ndim==3 else rgb
+  return cv2.Canny(cv2.GaussianBlur(gray,kernel,sigma),lo,hi)>0
+ src=rgb if rgb.ndim==3 else cv2.cvtColor(rgb,cv2.COLOR_GRAY2RGB)
+ d,sc,ss=policy.get('bilateral',[7,28.0,28.0])
+ wL,wa,wb=map(float,policy.get('lab_weights',[1.0,2.0,0.7]))
+ l2=bool(policy.get('l2_gradient',True))
+ sm=cv2.GaussianBlur(cv2.bilateralFilter(src,int(d),float(sc),float(ss)),kernel,sigma)
+ lab=cv2.cvtColor(sm,cv2.COLOR_RGB2LAB).astype(np.float32)
+ L,a,b=lab[:,:,0],lab[:,:,1],lab[:,:,2]
+ gxL,gyL=cv2.Sobel(L,cv2.CV_32F,1,0,ksize=3)*wL,cv2.Sobel(L,cv2.CV_32F,0,1,ksize=3)*wL
+ gxa,gya=cv2.Sobel(a,cv2.CV_32F,1,0,ksize=3)*wa,cv2.Sobel(a,cv2.CV_32F,0,1,ksize=3)*wa
+ gxb,gyb=cv2.Sobel(b,cv2.CV_32F,1,0,ksize=3)*wb,cv2.Sobel(b,cv2.CV_32F,0,1,ksize=3)*wb
+ gxx=gxL*gxL+gxa*gxa+gxb*gxb;gyy=gyL*gyL+gya*gya+gyb*gyb;gxy=gxL*gyL+gxa*gya+gxb*gyb
+ diff=gxx-gyy;lam=0.5*(gxx+gyy+np.sqrt(diff*diff+4.0*gxy*gxy))
+ mag=np.sqrt(np.maximum(lam,0.0));theta=0.5*np.arctan2(2.0*gxy,diff)
+ dx=np.clip(np.round(mag*np.cos(theta)),-32767,32767).astype(np.int16)
+ dy=np.clip(np.round(mag*np.sin(theta)),-32767,32767).astype(np.int16)
+ return cv2.Canny(dx,dy,lo,hi,L2gradient=l2)>0
+
 def project_draft(root,geometry,definition,source_manifest,out,curve_out):
  root=Path(root).resolve(strict=True);geometry=Path(geometry);definition=Path(definition);out=Path(out);curve_out=Path(curve_out)
  g,v,tri,topo=read_geometry(geometry);zones=json.loads(definition.read_bytes());m=json.loads(Path(source_manifest).read_bytes())
@@ -21,11 +56,8 @@ def project_draft(root,geometry,definition,source_manifest,out,curve_out):
  if zones['metadata']['status']!='DRAFT_REPROJECT_REVIEW_REQUIRED':raise ValueError('only explicit unapproved draft')
  if (out/'projection-evidence.json').exists() or curve_out.exists():raise ValueError('immutable output already exists')
  curve_out.mkdir(exist_ok=False);cv2.setNumThreads(1)
- policy=m['canny_policy'];lo,hi=policy['thresholds'];kernel=tuple(policy['gaussian'][:2]);sigma=policy['gaussian'][2];radius=policy['radius_px']
- if not (0<=lo<hi<=255 and all(k>0 and k%2==1 for k in kernel) and 0<radius<=10):raise ValueError('invalid fixed Canny policy')
- def edge(a):
-  gray=cv2.cvtColor(a,cv2.COLOR_RGB2GRAY) if a.ndim==3 else a
-  return cv2.Canny(cv2.GaussianBlur(gray,kernel,sigma),lo,hi)>0
+ policy=m['canny_policy'];_,_,_,_,_,radius=validate_canny_policy(policy)
+ def edge(a):return extract_edges(a,policy)
  def raw_score(a,b):
   na=int(a.sum());nb=int(b.sum())
   if not na:return {'target_edges':na,'model_edges':nb,'target_recall':None,'reverse_precision':None,'f1':None}

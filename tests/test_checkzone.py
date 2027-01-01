@@ -3,12 +3,26 @@ import asyncio,hashlib,json,tempfile,unittest
 from pathlib import Path
 import numpy as np
 from facefit_editor.checkzones import raster_triangle_ids,project_frame,read_geometry,filehash
+from facefit_editor.checkzone_projection import extract_edges,validate_canny_policy,DEFAULT_LAB_DIZENZO_POLICY
 from facefit_editor.edge_curve import extract,aggregate_auxiliary
 from facefit_editor.checkzone import register_checkzone
 from facefit_editor.editor_server import make_server
 from production_fixture import production_fixture,png
 
 class TestCheckZone(unittest.TestCase):
+ def test_canny_policies_gray_and_lab_dizenzo(self):
+  # Equiluminant chromatic boundary (lip-like crimson-pink block on warm skin-like background)
+  img=np.full((64,64,3),[195,168,155],np.uint8)
+  img[20:44,20:44]=[238,142,148]
+  gray_policy={'thresholds':[30,78],'gaussian':[5,5,1.2],'radius_px':3}
+  eg=extract_edges(img,gray_policy)
+  el=extract_edges(img,DEFAULT_LAB_DIZENZO_POLICY)
+  self.assertEqual(eg.shape,(64,64));self.assertEqual(el.shape,(64,64))
+  self.assertEqual(int(eg.sum()),0)
+  self.assertGreater(int(el.sum()),40)
+  np.testing.assert_array_equal(el,extract_edges(img,DEFAULT_LAB_DIZENZO_POLICY))
+  with self.assertRaises(ValueError):validate_canny_policy({**DEFAULT_LAB_DIZENZO_POLICY,'mode':'unknown'})
+  with self.assertRaises(ValueError):validate_canny_policy({**DEFAULT_LAB_DIZENZO_POLICY,'lab_weights':[0.0,0.0,0.0]})
  def test_true_depth_and_projection(self):
   v=np.array([[0.,0.,1.],[4,0,1],[0,4,1],[0,0,2],[8,0,2],[0,8,2]])
   q,z=project_frame(v,np.eye(3),np.eye(4));ids,_=raster_triangle_ids(q,z,np.array([[3,4,5],[0,1,2]]),5,5)
