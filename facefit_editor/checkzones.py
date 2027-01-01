@@ -14,7 +14,6 @@ def canonical(d):return json.dumps(d,ensure_ascii=False,separators=(',',':'),sor
 def read_geometry(path):
  g=json.loads(Path(path).read_bytes());m=g['mesh_viewer'];t=base64.b64decode(m['triangles']);v=base64.b64decode(m['frames']['neutral']['vertices']); tri=np.frombuffer(t,dtype='<u2').reshape(-1,3).astype(np.int32);xyz=np.frombuffer(v,dtype='<f4').reshape(-1,3)
  assert len(tri)==m['triangle_count'] and len(xyz)==m['vertex_count']
- p=g['images'][0]['points'];assert len(p)==729 and all(x['id']==i for i,x in enumerate(p))
  return g,xyz,tri,sha(t)
 
 def build_zones(geometry):

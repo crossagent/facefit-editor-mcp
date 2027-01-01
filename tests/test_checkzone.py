@@ -55,7 +55,7 @@ class TestCheckZone(unittest.TestCase):
    dump(root/'integrity.json',{'schema':'FaceFit-checkzone-artifact-lock-v1','production_manifest_sha256':filehash(root/manifest),'zone_files':hashes(z),'curve_files':hashes(c)})
    m=register_checkzone(make_server(root),root,z,c,manifest,'integrity.json')
    async def check():
-    tools=await m.list_tools();self.assertEqual(len(tools),26)
+    tools=await m.list_tools();self.assertEqual(len(tools),15)
     resource=await m.read_resource('ui://facefit-check-zone/review.html');self.assertTrue('拟合曲线（辅助）' in resource[0].content)
     (z/'view-2/mask.png').write_bytes(b'tampered')
     with self.assertRaises(Exception):await m.read_resource('ui://facefit-check-zone/review.html')

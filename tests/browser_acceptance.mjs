@@ -29,32 +29,21 @@ try{
  await cdp('Page.enable');await cdp('Runtime.enable');
  await cdp('Emulation.setDeviceMetricsOverride',{width:1500,height:1000,deviceScaleFactor:1,mobile:false});
  await cdp('Page.navigate',{url:pathToFileURL(path.resolve(html)).href});
- await waitFor("!!document.querySelector('iframe')");
- let frame,cid;
- for(let i=0;i<60;i++){
-   const tree=await cdp('Page.getFrameTree');
-   if(tree.frameTree.childFrames?.length){frame=tree.frameTree.childFrames[0].frame.id;break}
-   const targets=await cdp('Target.getTargets');
-   const iframe=targets.targetInfos.find(x=>x.type==='iframe');
-   if(iframe){cid=(await cdp('Target.attachToTarget',{targetId:iframe.targetId,flatten:true})).sessionId;await cdp('Runtime.enable',{},cid);break}
-   await sleep(100)
- }
- if(frame){const world=await cdp('Page.createIsolatedWorld',{frameId:frame,worldName:'facefit-test'});cid=world.executionContextId;}
- assert.ok(cid,'stage 1 iframe');
- await waitFor("!!document.querySelector('#meshCanvas')&&document.querySelector('#meshCanvas').width>10",cid);
- const tiers=await evalJS("[...document.querySelectorAll('[data-tier]')].map(x=>x.textContent)",cid);
- assert.ok(tiers[0].includes('41')&&tiers[1].includes('351')&&tiers[2].includes('729'),'landmark tiers');
- await evalJS("document.querySelector('[data-tier=full]').click();document.querySelector('#projectionMode').value='recognition';document.querySelector('#projectionMode').dispatchEvent(new Event('change'));true",cid);
- const recog=await evalJS("({c:document.querySelector('.stage svg').querySelectorAll('circle').length,p:document.querySelector('.stage svg').querySelectorAll('path').length})",cid);
- await evalJS("document.querySelector('#projectionMode').value='model';document.querySelector('#projectionMode').dispatchEvent(new Event('change'));true",cid);
- const model=await evalJS("({c:document.querySelector('.stage svg').querySelectorAll('circle').length,p:document.querySelector('.stage svg').querySelectorAll('path').length})",cid);
- assert.ok(recog.c>0&&recog.p===0&&model.c===0&&model.p>0,'independent point layers');
- await evalJS("document.querySelector('[data-tier=compact]').click();document.querySelector('#projectionMode').value='deviation';document.querySelector('#projectionMode').dispatchEvent(new Event('change'));true",cid);
+ await waitFor("!!document.querySelector('#meshCanvas')&&document.querySelector('#meshCanvas').width>10");
+ assert.equal(await evalJS("document.querySelectorAll('iframe').length"),0,'clean-cut stage 1 has no legacy iframe');
+ assert.equal(await evalJS("document.querySelectorAll('[data-tier]').length"),0,'no legacy 729 point tier buttons');
+ assert.equal(await evalJS("document.querySelectorAll('.s1card').length"),2,'stage 1 renders multi-angle overlay cards');
+ assert.equal(await evalJS("document.querySelector('#clayOpacitySlider').value"),'0','default clay opacity 0% (Mode C)');
+ assert.equal(await evalJS("document.querySelector('#cannyToggle').checked"),true,'default clay Canny ON (Mode C)');
+ await evalJS("document.querySelector('[data-preset=clay]').click();true");
+ assert.equal(await evalJS("document.querySelector('#clayOpacitySlider').value"),'45','Mode A preset sets clay 45%');
+ assert.equal(await evalJS("document.querySelector('#cannyToggle').checked"),false,'Mode A preset hides Canny');
+ await evalJS("document.querySelector('[data-preset=canny]').click();true");
  await shot('01-geometry');
  await tapStage(2);await waitFor("document.querySelector('canvas')?.dataset.textureReady==='true'");
  assert.equal(await evalJS("document.querySelectorAll('.column').length"),2);
  assert.equal(await evalJS("document.querySelectorAll('.picture .roi').length"),2);
- assert.ok(await evalJS("document.body.innerText.includes('Blender 无光渲染')&&document.body.innerText.includes('无光材质 Canny / 原视频 Canny')"));
+ assert.ok(await evalJS("document.body.innerText.includes('无光 Base Color 渲染')&&document.body.innerText.includes('无光材质 Canny / 原视频 Canny')"));
  const before=await evalJS("document.querySelector('canvas').toDataURL()");
  const r=await evalJS("(()=>{const r=document.querySelector('canvas').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()");
  await cdp('Input.dispatchMouseEvent',{type:'mousePressed',x:r.x,y:r.y,button:'left',buttons:1,clickCount:1});
@@ -71,7 +60,7 @@ try{
  await shot('03-lighting');await tapStage(4);
  assert.ok(await evalJS("document.body.innerText.includes('最终调整 · 暂未开放')"));await shot('04-placeholder');
  assert.equal(errors.length,0,errors.join('\n'));
- const result={pass:true,stages:4,tiers,recognition:recog,model,rotation_changed:true,lighting_changed:true,js_errors:errors,fixture:'synthetic only; no visual production acceptance'};
+ const result={pass:true,stages:4,stage1_mode:'clay_canny_overlay_no_dots',rotation_changed:true,lighting_changed:true,js_errors:errors,fixture:'synthetic only; no visual production acceptance'};
  fs.writeFileSync(path.join(output,'browser-acceptance.json'),JSON.stringify(result,null,2));
  console.log(JSON.stringify(result));
 }finally{

@@ -3,158 +3,534 @@
 <title>FaceFit 四阶段审核</title>
 <style>
 :root{color-scheme:dark;font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;background:#141820;color:#e8edf2}
-*{box-sizing:border-box}body{margin:0;padding:18px;max-width:1920px;margin-inline:auto}button,select,textarea{font:inherit;color:inherit;border:1px solid #465364;background:#24303f;border-radius:7px;padding:8px 12px}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 9px}.muted{font-size:12px;color:#9daec1}.head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-bottom:1px solid #35404d;padding-bottom:13px}.tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button{font-weight:600;padding:8px 15px;background:#1a212b}.tabs button.active{color:#a0dff3;background:#243c4c;border-color:#5c9fc4}.tabs button[data-approved=true]::after{content:" ✓";color:#64c5a3}.guidance{font-size:14px;margin:13px 0 5px;color:#c0ccd7}.freeze{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:#aebdca;margin-bottom:15px}.freeze b{font-weight:500;color:#86bca9}.notice{padding:8px 12px;background:#1b2835;border:1px solid #32495b;border-radius:8px;color:#a6c8df}.layout{display:grid;grid-template-columns:minmax(280px,34%) minmax(0,1fr);gap:14px;align-items:start}.viewer{background:#1d2530;border:1px solid #384655;border-radius:11px;padding:12px;position:sticky;top:12px}.viewer canvas{display:block;width:100%;height:clamp(300px,60vh,720px);touch-action:none;cursor:grab;border-radius:7px;background:#121820}.viewer canvas:active{cursor:grabbing}.viewerfoot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}.viewerfoot button{padding:5px 9px;font-size:12px}.right{min-width:0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px}.column{min-width:0;display:grid;grid-template-rows:auto repeat(3,1fr);gap:8px}.light-column{grid-template-rows:auto auto auto}.viewtime{color:#b5ccd9;font-size:12px}.asset{display:flex;flex-direction:column;align-items:stretch;min-width:0;background:#202934;border:1px solid #3a4654;border-radius:9px;padding:6px;overflow:hidden}.asset h3{font-size:12px;font-weight:500;color:#b9cad8;margin:0 0 5px}.picture{align-self:center;position:relative;line-height:0;width:auto;max-width:100%;border-radius:5px;overflow:hidden;background:#10151b}.picture img{width:auto;max-width:100%;height:auto;max-height:clamp(120px,20vh,230px);display:block;user-select:none}.picture svg.roi-outline{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}.picture .roi{position:absolute;border:2px solid #54c9e8;box-shadow:0 0 0 1px #102a40a0;pointer-events:none}.light-column select{width:100%;font-size:12px;padding:6px}.feedback{margin-top:16px;padding-top:12px;border-top:1px solid #34404f;display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}.feedback textarea{flex:1;min-width:220px;min-height:45px;resize:vertical}.feedback button.confirm{background:#23423c;border-color:#5ea893}iframe{width:100%;height:min(78vh,1100px);min-height:500px;border:1px solid #34404f;border-radius:10px;background:#141519}.empty{padding:60px 20px;text-align:center;border:1px dashed #425164;border-radius:10px;color:#acbdcb}.error{color:#ffb0a7}.toast{font-size:13px;min-height:20px;margin:8px 0;color:#98c9ba}
-@media(max-width:820px){body{padding:10px}.layout{grid-template-columns:1fr}.viewer{position:static}.viewer canvas{height:400px}.grid{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}.tabs button{padding:6px 9px}iframe{height:850px}}
+*{box-sizing:border-box}body{margin:0;padding:18px;max-width:1920px;margin-inline:auto}button,select,textarea,input{font:inherit;color:inherit;border:1px solid #465364;background:#24303f;border-radius:7px;padding:7px 12px}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}button.active{color:#a0dff3;background:#243c4c;border-color:#5c9fc4}h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 9px}.muted{font-size:12px;color:#9daec1}.head{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;border-bottom:1px solid #35404d;padding-bottom:13px}.tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button{font-weight:600;padding:8px 15px;background:#1a212b}.tabs button.active{color:#a0dff3;background:#243c4c;border-color:#5c9fc4}.tabs button[data-approved=true]::after{content:" ✓";color:#64c5a3}.guidance{font-size:14px;margin:13px 0 5px;color:#c0ccd7}.freeze{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:#aebdca;margin-bottom:15px}.notice{padding:8px 12px;background:#1b2835;border:1px solid #32495b;border-radius:8px;color:#a6c8df}.layout{display:grid;grid-template-columns:minmax(280px,33%) minmax(0,1fr);gap:14px;align-items:start}.viewer{background:#1d2530;border:1px solid #384655;border-radius:11px;padding:12px;position:sticky;top:12px}.viewer canvas{display:block;width:100%;height:clamp(300px,58vh,680px);touch-action:none;cursor:grab;border-radius:7px;background:#121820}.viewer canvas:active{cursor:grabbing}.viewerfoot{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}.viewerfoot button,.viewerfoot select{padding:5px 9px;font-size:12px}.right{min-width:0}.s1bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#1d2530;border:1px solid #384655;border-radius:10px;padding:9px 12px;margin-bottom:11px;font-size:13px}.s1bar .presets{display:flex;gap:6px;flex-wrap:wrap}.s1bar .presets button{padding:5px 10px;font-size:12px}.s1bar label{display:flex;align-items:center;gap:6px;cursor:pointer}.s1bar input[type=range]{padding:0;width:130px;accent-color:#54c9e8;border:none;background:transparent}.s1bar input[type=checkbox]{width:16px;height:16px;padding:0;accent-color:#00f5a0}.s1bar select{padding:4px 8px;font-size:12px}.s1grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:11px}.s1card{background:#202934;border:1px solid #3a4654;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px}.s1card-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.s1card-head h3{font-size:13px;font-weight:600;margin:0;color:#d6e2ec}.s1card-head span{font-size:11px;color:#93a6b8}.overlay-stage{position:relative;width:100%;aspect-ratio:1/1;border-radius:7px;overflow:hidden;background:#0e1218;cursor:zoom-in}.overlay-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;user-select:none;pointer-events:none}.overlay-stage img.clay-layer{opacity:var(--clay-opacity,0);transition:opacity .08s linear}.overlay-stage img.canny-layer{opacity:var(--canny-opacity,1)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px}.column{min-width:0;display:grid;grid-template-rows:auto repeat(3,1fr);gap:8px}.light-column{grid-template-rows:auto auto auto}.viewtime{color:#b5ccd9;font-size:12px}.asset{display:flex;flex-direction:column;align-items:stretch;min-width:0;background:#202934;border:1px solid #3a4654;border-radius:9px;padding:6px;overflow:hidden}.asset h3{font-size:12px;font-weight:500;color:#b9cad8;margin:0 0 5px}.picture{align-self:center;position:relative;line-height:0;width:auto;max-width:100%;border-radius:5px;overflow:hidden;background:#10151b}.picture img{width:auto;max-width:100%;height:auto;max-height:clamp(120px,20vh,230px);display:block;user-select:none}.picture svg.roi-outline{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}.picture .roi{position:absolute;border:2px solid #54c9e8;box-shadow:0 0 0 1px #102a40a0;pointer-events:none}.light-column select{width:100%;font-size:12px;padding:6px}.feedback{margin-top:16px;padding-top:12px;border-top:1px solid #34404f;display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}.feedback textarea{flex:1;min-width:220px;min-height:45px;resize:vertical}.feedback button.confirm{background:#23423c;border-color:#5ea893}.empty{padding:60px 20px;text-align:center;border:1px dashed #425164;border-radius:10px;color:#acbdcb}.error{color:#ffb0a7}.toast{font-size:13px;min-height:20px;margin:8px 0;color:#98c9ba}.lightbox{position:fixed;inset:0;z-index:50;background:rgba(8,11,16,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;gap:12px}.lightbox[hidden]{display:none}.lightbox-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#1d2530;border:1px solid #384655;border-radius:10px;padding:8px 14px;font-size:13px}.lightbox-stage{position:relative;width:min(82vh,88vw);height:min(82vh,88vw);border-radius:10px;overflow:hidden;background:#0b0e13;border:1px solid #3e4d5e;cursor:zoom-out}.lightbox-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}.lightbox-stage img.clay-layer{opacity:var(--clay-opacity,0)}.lightbox-stage img.canny-layer{opacity:var(--canny-opacity,1)}
+@media(max-width:820px){body{padding:10px}.layout{grid-template-columns:1fr}.viewer{position:static}.viewer canvas{height:380px}.s1grid{grid-template-columns:1fr}.grid{grid-template-columns:repeat(auto-fit,minmax(135px,1fr))}.tabs button{padding:6px 9px}}
 </style></head><body>
 <div class="head"><h1>FaceFit · 四阶段审核</h1><nav class="tabs" id="tabs"></nav><button id="refresh" type="button">刷新候选</button></div>
 <div id="guidance" class="guidance"></div><div class="freeze" id="freeze"></div><main id="main"></main>
 <div class="feedback" id="feedback"><textarea id="message" placeholder="告诉 AI 哪些地方需要调整"></textarea><button id="sendFeedback" type="button">反馈给 AI</button><button id="approve" class="confirm" type="button">确认验收并冻结</button></div>
 <div class="toast" id="toast" role="status"></div>
+<div class="lightbox" id="lightbox" hidden><div class="lightbox-head" id="lightboxHead"></div><div class="lightbox-stage" id="lightboxStage"></div></div>
 <script id="production-data" type="application/json">__PRODUCTION_DATA__</script>
 <script>
 'use strict';
 (() => {
 const $ = id => document.getElementById(id);
-let data=JSON.parse($('production-data').textContent), current=1, cleanup=null, bridgeFrame=null, hostReady=false, nextId=10, pending=new Map(), choices=new Map();
-const stages=['01 灰模','02 贴图边缘','03 光照','04 最终调整'];
-const descriptions=[
- '建议提供多角度、多场景参考图片。检查原图识别点与模型还原点。',
- '建议提供一段连续视频，最好有清晰的头部运动。AI 从视频推荐多角度帧；以无光 Base Color 的 Canny 对拟合原视频 Canny。阴影和高光不能画进贴图。当前版本由制作 Agent 提供选帧及制品。',
- '建议提供灯光保持稳定、且有头部运动的连续视频。当前版本展示制作 Agent 推荐的参考帧与检测区域。',
- '最终调整的具体审核界面尚待确认。'];
-const notify=(s,bad=false)=>{$('toast').textContent=s;$('toast').classList.toggle('error',bad)};
-const h=(tag,cls,content)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(content!==undefined)el.textContent=content;return el};
-function req(method,params={}) {
- if(!data.embedded||window.parent===window||!hostReady)return Promise.reject(Error('离线快照不能调用 MCP'));
- const id=++nextId;
- return new Promise((resolve,reject)=>{
-   pending.set(id,{resolve,reject,timer:setTimeout(()=>{pending.delete(id);reject(Error('MCP 未及时回应'))},120000)});
-   parent.postMessage({jsonrpc:'2.0',id,method,params},'*');
- });
+let data = JSON.parse($('production-data').textContent), current = 1, cleanup = null, hostReady = false, nextId = 10, pending = new Map(), choices = new Map();
+let clayOpacity = 0, showCanny = true, kindFilter = 'all', meshFrameName = 'neutral', lightboxView = null;
+const stages = ['01 灰模', '02 贴图边缘', '03 光照', '04 最终调整'];
+const descriptions = [
+  '多角度、多场景参考图片或视频帧。默认以「原图 + 白模 Canny 轮廓」核对眼/鼻/唇/耳与侧脸边界；拖动「白模透明度」查看颧骨、脸颊与人中体块（点击单图可放大）。',
+  '建议提供一段连续视频，最好有清晰的头部运动。AI 从视频推荐多角度帧；以无光 Base Color 的 Canny 拟合原视频 Canny。阴影和高光不能画进贴图。当前版本由制作 Agent 提供选帧及制品。',
+  '建议提供灯光保持稳定、且有头部运动的连续视频。当前版本展示制作 Agent 推荐的参考帧与检测区域。',
+  '最终调整的具体审核界面尚待确认。'
+];
+const notify = (s, bad = false) => { $('toast').textContent = s; $('toast').classList.toggle('error', bad); };
+const h = (tag, cls, content) => { const el = document.createElement(tag); if (cls) el.className = cls; if (content !== undefined) el.textContent = content; return el; };
+
+function req(method, params = {}) {
+  if (!data.embedded || window.parent === window || !hostReady) return Promise.reject(Error('离线快照不能调用 MCP'));
+  const id = ++nextId;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject, timer: setTimeout(() => { pending.delete(id); reject(Error('MCP 未及时回应')); }, 120000) });
+    parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+  });
 }
-let initResult=null, innerInit=null;
-window.addEventListener('message',ev=>{
- if(bridgeFrame&&ev.source===bridgeFrame.contentWindow&&ev.data?.jsonrpc==='2.0'){
-   const msg=ev.data;
-   if(msg.method==='ui/initialize'){
-     const reply=()=>bridgeFrame?.contentWindow.postMessage({jsonrpc:'2.0',id:msg.id,result:initResult||{}},'*');
-     if(hostReady||!data.embedded)reply();else innerInit=reply;
-   }else if(msg.method==='tools/call'&&msg.params?.name==='review_import_3d_targets'){
-     const box=bridgeFrame.contentWindow;
-     req('tools/call',msg.params).then(result=>box.postMessage({jsonrpc:'2.0',id:msg.id,result},'*')).catch(e=>box.postMessage({jsonrpc:'2.0',id:msg.id,error:{message:e.message,code:-32000}},'*'));
-   }
-   return;
- }
- if(ev.source!==parent||ev.data?.jsonrpc!=='2.0')return;
- const {id,result,error}=ev.data;
- if(id===1&&result){initResult=result;hostReady=true;if(innerInit){innerInit();innerInit=null;}parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');$('refresh').disabled=false;return;}
- const item=pending.get(id);if(!item)return;clearTimeout(item.timer);pending.delete(id);if(error||result?.isError)item.reject(Error(error?.message||result?.content?.[0]?.text||'MCP 调用失败'));else item.resolve(result);
+window.addEventListener('message', ev => {
+  if (ev.source !== parent || ev.data?.jsonrpc !== '2.0') return;
+  const { id, result, error } = ev.data;
+  if (id === 1 && result) {
+    hostReady = true;
+    parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+    $('refresh').disabled = false;
+    return;
+  }
+  const item = pending.get(id);
+  if (!item) return;
+  clearTimeout(item.timer);
+  pending.delete(id);
+  if (error || result?.isError) item.reject(Error(error?.message || result?.content?.[0]?.text || 'MCP 调用失败'));
+  else item.resolve(result);
 });
-if(data.embedded&&parent!==window){
- $('refresh').disabled=true;
- parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{appInfo:{name:'FaceFit Production',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}},'*');
-}else{$('refresh').textContent='离线快照';$('refresh').disabled=true;}
-function structured(r){if(r?.structuredContent)return r.structuredContent;const t=r?.content?.find(v=>v.type==='text');return t?JSON.parse(t.text):r}
-function drawTabs(){
- $('tabs').replaceChildren();
- stages.forEach((name,i)=>{let b=h('button',current===i+1?'active':'',name);b.type='button';b.dataset.stage=i+1;b.dataset.approved=String(!!data.status.stages[String(i+1)]?.approved);b.onclick=()=>{current=i+1;render()};$('tabs').append(b)});
+if (data.embedded && parent !== window) {
+  $('refresh').disabled = true;
+  parent.postMessage({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { appInfo: { name: 'FaceFit Production', version: '2.0.0' }, appCapabilities: {}, protocolVersion: '2026-01-26' } }, '*');
+} else {
+  $('refresh').textContent = '离线快照';
+  $('refresh').disabled = true;
 }
-function freeze(){
- let frozen=[];for(let i=1;i<=3;i++)if(data.status.stages[String(i)]?.approved)frozen.push(...data.status.stages[String(i)].frozen_if_approved);
- $('freeze').replaceChildren();
- let a=h('span','',frozen.length?'已冻结：'+frozen.join(' · '):'已冻结：无（等待明确验收）');
- let b=h('span','',current<4?'验收后冻结：'+data.status.stages[String(current)].frozen_if_approved.join(' · '):'本阶段暂未定义冻结项');
- let v=data.status.stages[String(current)];let c=h('span','',current<4&&v?.available?'本阶段：'+(v.version?v.version+' · ':'')+(v.approved?'已验收':'待验收'):'');$('freeze').append(a,b,c);
+
+function structured(r) {
+  if (r?.structuredContent) return r.structuredContent;
+  const t = r?.content?.find(v => v.type === 'text');
+  return t ? JSON.parse(t.text) : r;
 }
-function picture(source,roi,alt,polygons){
- let box=h('div','picture'),im=new Image();im.alt=alt;im.onerror=()=>{box.replaceChildren(h('div','notice error','制品加载失败'));$('approve').disabled=true;notify('制品加载失败，不能验收。',true)};im.src=source;box.append(im);
- if(polygons){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.classList.add('roi-outline');svg.setAttribute('viewBox','0 0 1000 1000');svg.setAttribute('preserveAspectRatio','none');for(const ring of polygons){const p=document.createElementNS(ns,'polygon');p.setAttribute('points',ring.map(([x,y])=>(x*1000)+','+(y*1000)).join(' '));p.setAttribute('stroke','#54c9e8');p.setAttribute('stroke-width','1.8');p.setAttribute('fill','none');p.setAttribute('vector-effect','non-scaling-stroke');svg.append(p)}box.append(svg)}else if(roi){let r=h('div','roi');r.style.left=(roi[0]*100)+'%';r.style.top=(roi[1]*100)+'%';r.style.width=(roi[2]*100)+'%';r.style.height=(roi[3]*100)+'%';box.append(r)}
- return box;
+
+function applyOverlayVars() {
+  document.documentElement.style.setProperty('--clay-opacity', String(clayOpacity));
+  document.documentElement.style.setProperty('--canny-opacity', showCanny ? '1' : '0');
+  const sl = document.getElementById('clayOpacitySlider');
+  if (sl) sl.value = String(Math.round(clayOpacity * 100));
+  const lb = document.getElementById('clayOpacityLabel');
+  if (lb) lb.textContent = Math.round(clayOpacity * 100) + '%';
+  const cb = document.getElementById('cannyToggle');
+  if (cb) cb.checked = showCanny;
+  for (const b of document.querySelectorAll('[data-preset]')) {
+    const p = b.dataset.preset;
+    const isAct = (p === 'canny' && showCanny && clayOpacity === 0)
+      || (p === 'clay' && !showCanny && Math.abs(clayOpacity - 0.45) < 0.03)
+      || (p === 'photo' && !showCanny && clayOpacity === 0);
+    b.classList.toggle('active', isAct);
+  }
 }
-function panel(label,img,roi,polygons){let a=h('section','asset');a.append(h('h3','',label),picture(img,roi,label,polygons));return a;}
-function render(){
- if(cleanup)cleanup();cleanup=null;bridgeFrame=null;
- drawTabs();freeze();$('guidance').textContent=descriptions[current-1]+(data.status.stages[String(current)]?.source_video_availability==='portable_frames_only'?' 便携审核快照：已校验选定原始帧，完整源视频未随附；视频重新选帧需原始视频。':'');$('main').replaceChildren();notify('');
- let available=data.status.stages[String(current)]?.available;
- $('feedback').hidden=current===4||!available;$('feedback').style.display=$('feedback').hidden?'none':'flex';
- $('message').value='';choices.clear();
- $('approve').disabled=!available||[...Array(current-1)].some((_,i)=>!data.status.stages[String(i+1)]?.approved)||data.status.stages[String(current)]?.approved;
- if(current===1&&available){
-   let iframe=h('iframe');iframe.title='实际 GNM 灰模与关键点审核';iframe.setAttribute('sandbox','allow-scripts allow-downloads allow-modals');bridgeFrame=iframe;
-   iframe.srcdoc=data.geometry_html;$('main').append(iframe);return;
- }
- if(current===4){$('main').append(h('div','empty','最终调整 · 暂未开放。保留阶段入口，不提前定义审核规则。'));return;}
- if(!available){$('main').append(h('div','empty','还没有此阶段的实际候选制品。等待制作 Agent 发布后刷新。'));return;}
- const s=data.stage_data[String(current)],layout=h('section','layout'),left=h('aside','viewer'),right=h('section','right');
- const canvas=h('canvas');canvas.setAttribute('aria-label','可自由旋转的实际纹理模型');
- const label=h('span','muted',current===2?'浏览器无光 Base Color 预览':(s.preview_pose?'参考帧姿态 · ':'')+'浏览器灯光预览（不等同 Blender）'),reset=h('button','','复位');reset.type='button';
- left.append(canvas);const foot=h('div','viewerfoot');foot.append(label,reset);left.append(foot);
- const grid=h('div','grid');grid.style.gridTemplateColumns='repeat(auto-fit,minmax(150px,1fr))';
- for(const v of s.views){
-   let col=h('article',current===2?'column':'column light-column');
-   col.append(h('div','viewtime',v.time_sec.toFixed(2)+' s'));
-   col.append(panel('原图 + '+(current===2?'Canny 范围':'候选检测区'),v.original,v.roi,v.roi_polygons));
-   if(current===2){
-     col.append(panel('无光材质 Canny / 原视频 Canny',v.canny_comparison),panel('Blender 无光渲染',v.blender_render));
-   }else{
-     if(v.candidate_edge_overlay) col.append(panel('候选边缘（非已确认阴影）',v.candidate_edge_overlay));
-     let select=h('select');select.setAttribute('aria-label',v.time_sec+' 秒参考帧');for(const [value,name] of [['undecided','待确认'],['use','使用此帧和区域'],['exclude','不使用此帧']]){let o=h('option','',name);o.value=value;select.append(o)}
-     choices.set(v.id,'undecided');select.onchange=()=>choices.set(v.id,select.value);col.append(select);
-   }
-   grid.append(col);
- }
- right.append(grid);layout.append(left,right);$('main').append(layout);
- const lighting=current===3?s.lighting:{ambient:1,lights:[]};
- try{cleanup=viewer(canvas,reset,s.preview_pose?{...data.mesh,...s.preview_pose}:data.mesh,data.stage_data['2'].uv,s.texture,lighting,data.stage_data['2'].material_preview)}catch(e){left.replaceChildren(h('div','notice error','3D 预览不可用：'+e.message+'。右侧实际图片仍可审核。'));}
+
+function closeLightbox() {
+  lightboxView = null;
+  $('lightbox').hidden = true;
+  $('lightboxStage').replaceChildren();
 }
-function viewer(canvas,reset,mesh,uv64,textureURL,lighting,materials64){
- const gl=canvas.getContext('webgl',{antialias:true,preserveDrawingBuffer:true});
- if(!gl)throw Error('浏览器不支持 WebGL');
- let active=true, yaw=0,pitch=0,zoom=1,drag=null,offset=[0,0],draws=0;
- function bytes(s,T){const src=atob(s),a=new Uint8Array(src.length);for(let i=0;i<src.length;i++)a[i]=src.charCodeAt(i);return new T(a.buffer)}
- const v=bytes(mesh.vertices,Float32Array),n=bytes(mesh.normals,Float32Array),idx=bytes(mesh.triangles,Uint16Array),uv=bytes(uv64,Float32Array);
- const P=new Float32Array(idx.length*3),N=new Float32Array(idx.length*3),C=materials64?bytes(materials64,Float32Array):new Float32Array(idx.length*4);
- for(let i=0;i<idx.length;i++){P.set(v.subarray(idx[i]*3,idx[i]*3+3),i*3);N.set(n.subarray(idx[i]*3,idx[i]*3+3),i*3)}
- function shader(kind,src){const x=gl.createShader(kind);gl.shaderSource(x,src);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(x));return x}
- const vs=shader(gl.VERTEX_SHADER,'attribute vec3 P,N;attribute vec2 U;attribute vec4 C;uniform mat3 R;uniform vec2 S,T;varying vec3 p,n;varying vec2 t;varying vec4 col;void main(){vec3 q=R*P;p=P;n=N;t=U;col=C;gl_Position=vec4(q.xy*S+T,-q.z*.35,1.); }');
- const fs=shader(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 p,n;varying vec2 t;varying vec4 col;uniform sampler2D tex;uniform float ambient;uniform int count;uniform vec4 lights[8];uniform float kind[8];void main(){if(col.w>1.5)discard;float l=ambient;vec3 nn=normalize(n);for(int i=0;i<8;i++){if(i>=count)break;vec3 d=lights[i].xyz;float a=1.;if(kind[i]>.5){d-=p;a=1./max(.25,dot(d,d));}l+=lights[i].w*a*max(0.,dot(nn,normalize(d)));}vec3 c=col.w>.5?col.rgb:texture2D(tex,t).rgb;gl_FragColor=vec4(c*min(l,2.),1.); }');
- const prog=gl.createProgram();gl.attachShader(prog,vs);gl.attachShader(prog,fs);gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
- gl.useProgram(prog);
- let buffers=[];
- for(const [name,arr,size] of [['P',P,3],['N',N,3],['U',uv,2],['C',C,4]]){
-   let b=gl.createBuffer();buffers.push(b);gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,arr,gl.STATIC_DRAW);let l=gl.getAttribLocation(prog,name);gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,size,gl.FLOAT,false,0,0);
- }
- const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
- gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([135,135,135,255]));
- gl.uniform1i(gl.getUniformLocation(prog,'tex'),0);gl.uniform1f(gl.getUniformLocation(prog,'ambient'),lighting.ambient);
- const larr=new Float32Array(32),karr=new Float32Array(8);for(let i=0;i<lighting.lights.length;i++){const l=lighting.lights[i];larr.set([...l.vector,l.energy],4*i);karr[i]=l.type==='point'?1:0}
- gl.uniform1i(gl.getUniformLocation(prog,'count'),lighting.lights.length);gl.uniform4fv(gl.getUniformLocation(prog,'lights[0]'),larr);gl.uniform1fv(gl.getUniformLocation(prog,'kind[0]'),karr);
- const img=new Image();img.onload=()=>{if(!active)return;gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);canvas.dataset.textureReady='true';draw()};img.onerror=()=>{if(active)labelError()};img.src=textureURL;
- function labelError(){canvas.dataset.textureReady='false';canvas.setAttribute('aria-label','纹理加载失败，不能据此验收');notify('纹理加载失败，不能据此验收。',true)}
- function draw(){
-   if(!active)return;let r=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,2);if(r.width<1||r.height<1)return;
-   canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);let a=canvas.width/canvas.height,k=zoom*Math.min(a,1),c=Math.cos(yaw),s=Math.sin(yaw),d=Math.cos(pitch),t=Math.sin(pitch);
-   const R=new Float32Array([c,t*s,-d*s,0,d,t,s,-t*c,d*c]);gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(.072,.092,.12,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
-   gl.useProgram(prog);gl.uniformMatrix3fv(gl.getUniformLocation(prog,'R'),false,R);gl.uniform2fv(gl.getUniformLocation(prog,'S'),[k/a,k]);gl.uniform2fv(gl.getUniformLocation(prog,'T'),offset);gl.drawArrays(gl.TRIANGLES,0,idx.length);canvas.dataset.draws=String(++draws);canvas.dataset.yaw=yaw.toFixed(6);
- }
- canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,pan:e.shiftKey||e.button===1}};
- canvas.onpointermove=e=>{if(!drag)return;let dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(drag.pan){offset[0]+=2*dx/canvas.clientWidth;offset[1]-=2*dy/canvas.clientHeight}else{yaw+=dx*.009;pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*.009))}drag.x=e.clientX;drag.y=e.clientY;draw()};
- canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
- const wheel=e=>{e.preventDefault();zoom=Math.max(.45,Math.min(3,zoom*Math.exp(-e.deltaY*.001)));draw()};canvas.addEventListener('wheel',wheel,{passive:false});
- reset.onclick=()=>{yaw=pitch=0;zoom=1;offset=[0,0];draw()};
- const observer=new ResizeObserver(draw);observer.observe(canvas);draw();
- return ()=>{active=false;observer.disconnect();canvas.removeEventListener('wheel',wheel);buffers.forEach(x=>gl.deleteBuffer(x));gl.deleteTexture(tex);gl.deleteProgram(prog);gl.deleteShader(vs);gl.deleteShader(fs)};
+function openLightbox(view) {
+  lightboxView = view;
+  const head = $('lightboxHead');
+  head.replaceChildren();
+  head.append(h('strong', '', view.id + ' · ' + (view.kind === 'video' ? '视频帧' : '参考照') + ' (Yaw ' + view.yaw + '°, Pitch ' + view.pitch + '°)'));
+  const pC = h('button', '', '轮廓校对 (C)'); pC.type = 'button'; pC.onclick = () => { clayOpacity = 0; showCanny = true; applyOverlayVars(); };
+  const pA = h('button', '', '白模体块 (A)'); pA.type = 'button'; pA.onclick = () => { clayOpacity = 0.45; showCanny = false; applyOverlayVars(); };
+  const p0 = h('button', '', '纯原图'); p0.type = 'button'; p0.onclick = () => { clayOpacity = 0; showCanny = false; applyOverlayVars(); };
+  const cls = h('button', '', '关闭 (Esc)'); cls.type = 'button'; cls.onclick = closeLightbox;
+  head.append(pC, pA, p0, cls);
+  const st = $('lightboxStage');
+  st.replaceChildren();
+  const i0 = new Image(); i0.src = view.original; i0.alt = view.id + ' 原图';
+  const i1 = new Image(); i1.src = view.clay_render; i1.alt = view.id + ' 白模'; i1.className = 'clay-layer';
+  const i2 = new Image(); i2.src = view.clay_canny; i2.alt = view.id + ' 白模Canny'; i2.className = 'canny-layer';
+  st.append(i0, i1, i2);
+  st.onclick = closeLightbox;
+  $('lightbox').hidden = false;
+  applyOverlayVars();
 }
-function download(record){const b=new Blob([JSON.stringify(record,null,2)],{type:'application/json'}),u=URL.createObjectURL(b);let a=h('a');a.href=u;a.download='facefit-production-feedback.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
-async function review(decision){
- const st=data.status.stages[String(current)];if(!st?.available)return;
- if(decision==="approve"&&!confirm('确认此阶段已完成人工验收，并冻结对应项目？'))return;
- const args={stage:current,fingerprint:st.fingerprint,reviewer:'human',decision,feedback:$('message').value,confirmed:decision==='approve',reference_selections:current===3?[...choices].map(([id,state])=>({id,state})):null};
- if(!data.embedded||parent===window){download(args);notify('离线审核记录已导出。须通过 MCP 导入确认后冻结。');return;}
- try{const r=structured(await req('tools/call',{name:'production_record_review',arguments:args}));data.status=r.status;render();notify('审核记录已保存至 MCP。')}catch(e){notify(e.message,true)}
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('lightbox').hidden) closeLightbox(); });
+
+function drawTabs() {
+  $('tabs').replaceChildren();
+  stages.forEach((name, i) => {
+    let b = h('button', current === i + 1 ? 'active' : '', name);
+    b.type = 'button';
+    b.dataset.stage = i + 1;
+    b.dataset.approved = String(!!data.status.stages[String(i + 1)]?.approved);
+    b.onclick = () => { current = i + 1; render(); };
+    $('tabs').append(b);
+  });
 }
-$('sendFeedback').onclick=()=>review('feedback');$('approve').onclick=()=>review('approve');
-$('refresh').onclick=async()=>{try{$('refresh').disabled=true;const old=data.status.manifest_sha256;data=structured(await req('tools/call',{name:'production_current',arguments:{}}));render();notify(old===data.status.manifest_sha256?'当前已是所选候选版本。':'已载入新候选。')}catch(e){notify(e.message,true)}finally{$('refresh').disabled=false}};
+
+function freeze() {
+  let frozen = [];
+  for (let i = 1; i <= 3; i++) if (data.status.stages[String(i)]?.approved) frozen.push(...data.status.stages[String(i)].frozen_if_approved);
+  $('freeze').replaceChildren();
+  let a = h('span', '', frozen.length ? '已冻结：' + frozen.join(' · ') : '已冻结：无（等待明确验收）');
+  let b = h('span', '', current < 4 ? '验收后冻结：' + data.status.stages[String(current)].frozen_if_approved.join(' · ') : '本阶段暂未定义冻结项');
+  let v = data.status.stages[String(current)];
+  let c = h('span', '', current < 4 && v?.available ? '本阶段：' + (v.version ? v.version + ' · ' : '') + (v.approved ? '已验收' : '待验收') : '');
+  $('freeze').append(a, b, c);
+}
+
+function picture(source, roi, alt, polygons) {
+  let box = h('div', 'picture'), im = new Image();
+  im.alt = alt;
+  im.onerror = () => { box.replaceChildren(h('div', 'notice error', '制品加载失败')); $('approve').disabled = true; notify('制品加载失败，不能验收。', true); };
+  im.src = source;
+  box.append(im);
+  if (polygons) {
+    const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+    svg.classList.add('roi-outline');
+    svg.setAttribute('viewBox', '0 0 1000 1000');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    for (const ring of polygons) {
+      const p = document.createElementNS(ns, 'polygon');
+      p.setAttribute('points', ring.map(([x, y]) => (x * 1000) + ',' + (y * 1000)).join(' '));
+      p.setAttribute('stroke', '#54c9e8');
+      p.setAttribute('stroke-width', '1.8');
+      p.setAttribute('fill', 'none');
+      p.setAttribute('vector-effect', 'non-scaling-stroke');
+      svg.append(p);
+    }
+    box.append(svg);
+  } else if (roi) {
+    let r = h('div', 'roi');
+    r.style.left = (roi[0] * 100) + '%';
+    r.style.top = (roi[1] * 100) + '%';
+    r.style.width = (roi[2] * 100) + '%';
+    r.style.height = (roi[3] * 100) + '%';
+    box.append(r);
+  }
+  return box;
+}
+function panel(label, img, roi, polygons) { let a = h('section', 'asset'); a.append(h('h3', '', label), picture(img, roi, label, polygons)); return a; }
+
+function renderStage1() {
+  const s1 = data.stage_data['1'];
+  const layout = h('section', 'layout'), left = h('aside', 'viewer'), right = h('section', 'right');
+  const canvas = h('canvas');
+  canvas.id = 'meshCanvas';
+  canvas.setAttribute('aria-label', '可自由旋转的三维白模');
+  left.append(canvas);
+
+  const foot = h('div', 'viewerfoot');
+  const frameSel = h('select');
+  frameSel.id = 'meshFrame';
+  frameSel.setAttribute('aria-label', '灰模帧');
+  const frames = s1.frames || Object.keys(data.mesh.frames || { neutral: data.mesh });
+  if (!frames.includes(meshFrameName)) meshFrameName = 'neutral';
+  for (const fn of frames) {
+    const o = h('option', '', fn === 'neutral' ? '中性头模（固定身份）' : fn);
+    o.value = fn;
+    frameSel.append(o);
+  }
+  frameSel.value = meshFrameName;
+
+  const btnFront = h('button', '', '正面'); btnFront.type = 'button';
+  const btnLeft = h('button', '', '左侧'); btnLeft.type = 'button';
+  const btnRight = h('button', '', '右侧'); btnRight.type = 'button';
+  const reset = h('button', '', '复位'); reset.type = 'button';
+  foot.append(frameSel, btnFront, btnLeft, btnRight, reset);
+  left.append(foot);
+
+  // Clean Stage-1 Clay + Canny overlay toolbar (no landmark dots!)
+  const bar = h('div', 's1bar');
+  const presets = h('div', 'presets');
+  const btnC = h('button', '', '轮廓校对 (原图+Canny)'); btnC.type = 'button'; btnC.dataset.preset = 'canny';
+  btnC.onclick = () => { clayOpacity = 0; showCanny = true; applyOverlayVars(); };
+  const btnA = h('button', '', '体块校对 (原图+45%白模)'); btnA.type = 'button'; btnA.dataset.preset = 'clay';
+  btnA.onclick = () => { clayOpacity = 0.45; showCanny = false; applyOverlayVars(); };
+  const btnP = h('button', '', '纯原图'); btnP.type = 'button'; btnP.dataset.preset = 'photo';
+  btnP.onclick = () => { clayOpacity = 0; showCanny = false; applyOverlayVars(); };
+  presets.append(btnC, btnA, btnP);
+
+  const sliderWrap = h('label', '');
+  sliderWrap.append(document.createTextNode('白模透明度 '));
+  const slider = document.createElement('input');
+  slider.id = 'clayOpacitySlider'; slider.type = 'range'; slider.min = '0'; slider.max = '65'; slider.step = '1';
+  slider.value = String(Math.round(clayOpacity * 100));
+  const sliderVal = h('span', 'muted', Math.round(clayOpacity * 100) + '%'); sliderVal.id = 'clayOpacityLabel';
+  slider.oninput = () => { clayOpacity = Number(slider.value) / 100; applyOverlayVars(); };
+  sliderWrap.append(slider, sliderVal);
+
+  const cannyWrap = h('label', '');
+  const cannyCb = document.createElement('input');
+  cannyCb.id = 'cannyToggle'; cannyCb.type = 'checkbox'; cannyCb.checked = showCanny;
+  cannyCb.onchange = () => { showCanny = cannyCb.checked; applyOverlayVars(); };
+  cannyWrap.append(cannyCb, document.createTextNode('白模 Canny 轮廓'));
+  bar.append(presets, sliderWrap, cannyWrap);
+
+  const kinds = new Set(s1.views.map(v => v.kind));
+  if (kinds.size > 1) {
+    const kSel = h('select');
+    kSel.id = 'kindFilter'; kSel.setAttribute('aria-label', '素材筛选');
+    for (const [val, txt] of [['all', '全部视角'], ['photo', '仅照片'], ['video', '仅视频帧']]) {
+      const o = h('option', '', txt); o.value = val; kSel.append(o);
+    }
+    kSel.value = kindFilter;
+    kSel.onchange = () => { kindFilter = kSel.value; drawCards(); };
+    bar.append(kSel);
+  }
+  right.append(bar);
+
+  const grid = h('div', 's1grid');
+  function drawCards() {
+    grid.replaceChildren();
+    for (const v of s1.views) {
+      if (kindFilter !== 'all' && v.kind !== kindFilter) continue;
+      const card = h('article', 's1card');
+      card.dataset.viewId = v.id;
+      const hd = h('div', 's1card-head');
+      hd.append(h('h3', '', v.id), h('span', '', (v.kind === 'video' ? '视频帧' : '参考照') + ' · Yaw ' + v.yaw + '° · Pitch ' + v.pitch + '°'));
+      const stage = h('div', 'overlay-stage');
+      const imgOrig = new Image(); imgOrig.src = v.original; imgOrig.alt = v.id + ' 原图';
+      const imgClay = new Image(); imgClay.src = v.clay_render; imgClay.alt = v.id + ' 白模'; imgClay.className = 'clay-layer';
+      const imgCanny = new Image(); imgCanny.src = v.clay_canny; imgCanny.alt = v.id + ' 白模Canny'; imgCanny.className = 'canny-layer';
+      imgOrig.onerror = imgClay.onerror = imgCanny.onerror = () => {
+        stage.replaceChildren(h('div', 'notice error', '阶段一制品加载失败'));
+        $('approve').disabled = true;
+        notify('制品加载失败，不能验收。', true);
+      };
+      stage.append(imgOrig, imgClay, imgCanny);
+      stage.onclick = () => openLightbox(v);
+      card.append(hd, stage);
+      grid.append(card);
+    }
+  }
+  drawCards();
+  right.append(grid);
+  layout.append(left, right);
+  $('main').append(layout);
+  applyOverlayVars();
+
+  try {
+    const ctrl = clayViewer(canvas, data.mesh, meshFrameName);
+    cleanup = ctrl.destroy;
+    frameSel.onchange = () => { meshFrameName = frameSel.value; ctrl.setFrame(meshFrameName); };
+    btnFront.onclick = () => ctrl.setAngles(0, 0);
+    btnLeft.onclick = () => ctrl.setAngles(-Math.PI / 2, 0);
+    btnRight.onclick = () => ctrl.setAngles(Math.PI / 2, 0);
+    reset.onclick = () => ctrl.reset();
+  } catch (e) {
+    left.replaceChildren(h('div', 'notice error', '3D 白模预览不可用：' + e.message + '。右侧多角度叠图仍可审核。'));
+  }
+}
+
+function render() {
+  if (cleanup) cleanup();
+  cleanup = null;
+  closeLightbox();
+  drawTabs();
+  freeze();
+  $('guidance').textContent = descriptions[current - 1] + (data.status.stages[String(current)]?.source_video_availability === 'portable_frames_only' ? ' 便携审核快照：已校验选定原始帧，完整源视频未随附；视频重新选帧需原始视频。' : '');
+  $('main').replaceChildren();
+  notify('');
+  let available = data.status.stages[String(current)]?.available;
+  $('feedback').hidden = current === 4 || !available;
+  $('feedback').style.display = $('feedback').hidden ? 'none' : 'flex';
+  $('message').value = '';
+  choices.clear();
+  $('approve').disabled = !available || [...Array(current - 1)].some((_, i) => !data.status.stages[String(i + 1)]?.approved) || data.status.stages[String(current)]?.approved;
+
+  if (current === 1 && available) { renderStage1(); return; }
+  if (current === 4) { $('main').append(h('div', 'empty', '最终调整 · 暂未开放。保留阶段入口，不提前定义审核规则。')); return; }
+  if (!available) { $('main').append(h('div', 'empty', '还没有此阶段的实际候选制品。等待制作 Agent 发布后刷新。')); return; }
+
+  const s = data.stage_data[String(current)], layout = h('section', 'layout'), left = h('aside', 'viewer'), right = h('section', 'right');
+  const canvas = h('canvas');
+  canvas.setAttribute('aria-label', '可自由旋转的实际纹理模型');
+  const label = h('span', 'muted', current === 2 ? '浏览器无光 Base Color 预览' : (s.preview_pose ? '参考帧姿态 · ' : '') + '浏览器灯光预览（不等同物理渲染器）');
+  const reset = h('button', '', '复位'); reset.type = 'button';
+  left.append(canvas);
+  const foot = h('div', 'viewerfoot'); foot.append(label, reset); left.append(foot);
+  const grid = h('div', 'grid'); grid.style.gridTemplateColumns = 'repeat(auto-fit,minmax(150px,1fr))';
+  for (const v of s.views) {
+    let col = h('article', current === 2 ? 'column' : 'column light-column');
+    col.append(h('div', 'viewtime', v.time_sec.toFixed(2) + ' s'));
+    col.append(panel('原图 + ' + (current === 2 ? 'Canny 范围' : '候选检测区'), v.original, v.roi, v.roi_polygons));
+    if (current === 2) {
+      col.append(panel('无光材质 Canny / 原视频 Canny', v.canny_comparison), panel('无光 Base Color 渲染', v.blender_render));
+    } else {
+      if (v.candidate_edge_overlay) col.append(panel('候选边缘（非已确认阴影）', v.candidate_edge_overlay));
+      let select = h('select');
+      select.setAttribute('aria-label', v.time_sec + ' 秒参考帧');
+      for (const [value, name] of [['undecided', '待确认'], ['use', '使用此帧和区域'], ['exclude', '不使用此帧']]) {
+        let o = h('option', '', name); o.value = value; select.append(o);
+      }
+      choices.set(v.id, 'undecided');
+      select.onchange = () => choices.set(v.id, select.value);
+      col.append(select);
+    }
+    grid.append(col);
+  }
+  right.append(grid);
+  layout.append(left, right);
+  $('main').append(layout);
+  const lighting = current === 3 ? s.lighting : { ambient: 1, lights: [] };
+  try {
+    cleanup = texturedViewer(canvas, reset, s.preview_pose ? { ...data.mesh, ...s.preview_pose } : data.mesh, data.stage_data['2'].uv, s.texture, lighting, data.stage_data['2'].material_preview);
+  } catch (e) {
+    left.replaceChildren(h('div', 'notice error', '3D 预览不可用：' + e.message + '。右侧实际图片仍可审核。'));
+  }
+}
+
+function decodeBytes(s, T) {
+  const src = atob(s), a = new Uint8Array(src.length);
+  for (let i = 0; i < src.length; i++) a[i] = src.charCodeAt(i);
+  return new T(a.buffer);
+}
+
+function clayViewer(canvas, mesh, initialFrame) {
+  const gl = canvas.getContext('webgl', { antialias: true, preserveDrawingBuffer: true });
+  if (!gl) throw Error('浏览器不支持 WebGL');
+  let active = true, yaw = 0, pitch = 0, zoom = 1, drag = null, offset = [0, 0], draws = 0;
+  function shader(kind, src) {
+    const x = gl.createShader(kind); gl.shaderSource(x, src); gl.compileShader(x);
+    if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(x));
+    return x;
+  }
+  const vs = shader(gl.VERTEX_SHADER, 'attribute vec3 P,N;uniform mat3 R;uniform vec2 S,T;varying vec3 n;void main(){vec3 q=R*P;n=R*N;gl_Position=vec4(q.xy*S+T,-q.z*.35,1.);}');
+  const fs = shader(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec3 n;void main(){vec3 N=normalize(n);float k=.34+.66*max(dot(N,normalize(vec3(-.42,.62,1.0))),0.);gl_FragColor=vec4(vec3(.78,.80,.82)*k,1.);}');
+  const prog = gl.createProgram(); gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+
+  const idx = decodeBytes(mesh.triangles, Uint16Array);
+  const pBuf = gl.createBuffer(), nBuf = gl.createBuffer(), iBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, iBuf);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+
+  function loadFrame(name) {
+    const f = mesh.frames?.[name] || mesh;
+    const v = decodeBytes(f.vertices, Float32Array), n = decodeBytes(f.normals, Float32Array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, pBuf); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+    const lp = gl.getAttribLocation(prog, 'P'); gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, nBuf); gl.bufferData(gl.ARRAY_BUFFER, n, gl.STATIC_DRAW);
+    const ln = gl.getAttribLocation(prog, 'N'); gl.enableVertexAttribArray(ln); gl.vertexAttribPointer(ln, 3, gl.FLOAT, false, 0, 0);
+  }
+  loadFrame(initialFrame);
+
+  function draw() {
+    if (!active) return;
+    let r = canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
+    if (r.width < 1 || r.height < 1) return;
+    canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+    let a = canvas.width / canvas.height, k = zoom * Math.min(a, 1), c = Math.cos(yaw), s = Math.sin(yaw), d = Math.cos(pitch), t = Math.sin(pitch);
+    const R = new Float32Array([c, t * s, -d * s, 0, d, t, s, -t * c, d * c]);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(.072, .085, .108, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+    gl.useProgram(prog);
+    gl.uniformMatrix3fv(gl.getUniformLocation(prog, 'R'), false, R);
+    gl.uniform2fv(gl.getUniformLocation(prog, 'S'), [k / a, k]);
+    gl.uniform2fv(gl.getUniformLocation(prog, 'T'), offset);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, iBuf);
+    gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+    canvas.dataset.draws = String(++draws);
+    canvas.dataset.yaw = yaw.toFixed(6);
+  }
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 1 }; };
+  canvas.onpointermove = e => {
+    if (!drag) return;
+    let dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (drag.pan) { offset[0] += 2 * dx / canvas.clientWidth; offset[1] -= 2 * dy / canvas.clientHeight; }
+    else { yaw += dx * .009; pitch = Math.max(-1.45, Math.min(1.45, pitch + dy * .009)); }
+    drag.x = e.clientX; drag.y = e.clientY; draw();
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => drag = null;
+  const wheel = e => { e.preventDefault(); zoom = Math.max(.45, Math.min(3, zoom * Math.exp(-e.deltaY * .001))); draw(); };
+  canvas.addEventListener('wheel', wheel, { passive: false });
+  const observer = new ResizeObserver(draw);
+  observer.observe(canvas);
+  draw();
+  return {
+    setFrame(name) { loadFrame(name); draw(); },
+    setAngles(y, p) { yaw = y; pitch = p; draw(); },
+    reset() { yaw = pitch = 0; zoom = 1; offset = [0, 0]; draw(); },
+    destroy() { active = false; observer.disconnect(); canvas.removeEventListener('wheel', wheel); gl.deleteBuffer(pBuf); gl.deleteBuffer(nBuf); gl.deleteBuffer(iBuf); gl.deleteProgram(prog); gl.deleteShader(vs); gl.deleteShader(fs); }
+  };
+}
+
+function texturedViewer(canvas, reset, mesh, uv64, textureURL, lighting, materials64) {
+  const gl = canvas.getContext('webgl', { antialias: true, preserveDrawingBuffer: true });
+  if (!gl) throw Error('浏览器不支持 WebGL');
+  let active = true, yaw = 0, pitch = 0, zoom = 1, drag = null, offset = [0, 0], draws = 0;
+  const v = decodeBytes(mesh.vertices, Float32Array), n = decodeBytes(mesh.normals, Float32Array), idx = decodeBytes(mesh.triangles, Uint16Array), uv = decodeBytes(uv64, Float32Array);
+  const P = new Float32Array(idx.length * 3), N = new Float32Array(idx.length * 3), C = materials64 ? decodeBytes(materials64, Float32Array) : new Float32Array(idx.length * 4);
+  for (let i = 0; i < idx.length; i++) { P.set(v.subarray(idx[i] * 3, idx[i] * 3 + 3), i * 3); N.set(n.subarray(idx[i] * 3, idx[i] * 3 + 3), i * 3); }
+  function shader(kind, src) {
+    const x = gl.createShader(kind); gl.shaderSource(x, src); gl.compileShader(x);
+    if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(x));
+    return x;
+  }
+  const vs = shader(gl.VERTEX_SHADER, 'attribute vec3 P,N;attribute vec2 U;attribute vec4 C;uniform mat3 R;uniform vec2 S,T;varying vec3 p,n;varying vec2 t;varying vec4 col;void main(){vec3 q=R*P;p=P;n=N;t=U;col=C;gl_Position=vec4(q.xy*S+T,-q.z*.35,1.);}');
+  const fs = shader(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec3 p,n;varying vec2 t;varying vec4 col;uniform sampler2D tex;uniform float ambient;uniform int count;uniform vec4 lights[8];uniform float kind[8];void main(){if(col.w>1.5)discard;float l=ambient;vec3 nn=normalize(n);for(int i=0;i<8;i++){if(i>=count)break;vec3 d=lights[i].xyz;float a=1.;if(kind[i]>.5){d-=p;a=1./max(.25,dot(d,d));}l+=lights[i].w*a*max(0.,dot(nn,normalize(d)));}vec3 c=col.w>.5?col.rgb:texture2D(tex,t).rgb;gl_FragColor=vec4(c*min(l,2.),1.);}');
+  const prog = gl.createProgram(); gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  let buffers = [];
+  for (const [name, arr, size] of [['P', P, 3], ['N', N, 3], ['U', uv, 2], ['C', C, 4]]) {
+    let b = gl.createBuffer(); buffers.push(b); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    let l = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 0, 0);
+  }
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([135, 135, 135, 255]));
+  gl.uniform1i(gl.getUniformLocation(prog, 'tex'), 0);
+  gl.uniform1f(gl.getUniformLocation(prog, 'ambient'), lighting.ambient);
+  const larr = new Float32Array(32), karr = new Float32Array(8);
+  for (let i = 0; i < lighting.lights.length; i++) { const l = lighting.lights[i]; larr.set([...l.vector, l.energy], 4 * i); karr[i] = l.type === 'point' ? 1 : 0; }
+  gl.uniform1i(gl.getUniformLocation(prog, 'count'), lighting.lights.length);
+  gl.uniform4fv(gl.getUniformLocation(prog, 'lights[0]'), larr);
+  gl.uniform1fv(gl.getUniformLocation(prog, 'kind[0]'), karr);
+  const img = new Image();
+  img.onload = () => { if (!active) return; gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); canvas.dataset.textureReady = 'true'; draw(); };
+  img.onerror = () => { if (active) { canvas.dataset.textureReady = 'false'; canvas.setAttribute('aria-label', '纹理加载失败，不能据此验收'); notify('纹理加载失败，不能据此验收。', true); } };
+  img.src = textureURL;
+  function draw() {
+    if (!active) return;
+    let r = canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2);
+    if (r.width < 1 || r.height < 1) return;
+    canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+    let a = canvas.width / canvas.height, k = zoom * Math.min(a, 1), c = Math.cos(yaw), s = Math.sin(yaw), d = Math.cos(pitch), t = Math.sin(pitch);
+    const R = new Float32Array([c, t * s, -d * s, 0, d, t, s, -t * c, d * c]);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(.072, .092, .12, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+    gl.useProgram(prog);
+    gl.uniformMatrix3fv(gl.getUniformLocation(prog, 'R'), false, R);
+    gl.uniform2fv(gl.getUniformLocation(prog, 'S'), [k / a, k]);
+    gl.uniform2fv(gl.getUniformLocation(prog, 'T'), offset);
+    gl.drawArrays(gl.TRIANGLES, 0, idx.length);
+    canvas.dataset.draws = String(++draws);
+    canvas.dataset.yaw = yaw.toFixed(6);
+  }
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 1 }; };
+  canvas.onpointermove = e => {
+    if (!drag) return;
+    let dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (drag.pan) { offset[0] += 2 * dx / canvas.clientWidth; offset[1] -= 2 * dy / canvas.clientHeight; }
+    else { yaw += dx * .009; pitch = Math.max(-1.45, Math.min(1.45, pitch + dy * .009)); }
+    drag.x = e.clientX; drag.y = e.clientY; draw();
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => drag = null;
+  const wheel = e => { e.preventDefault(); zoom = Math.max(.45, Math.min(3, zoom * Math.exp(-e.deltaY * .001))); draw(); };
+  canvas.addEventListener('wheel', wheel, { passive: false });
+  reset.onclick = () => { yaw = pitch = 0; zoom = 1; offset = [0, 0]; draw(); };
+  const observer = new ResizeObserver(draw);
+  observer.observe(canvas);
+  draw();
+  return () => { active = false; observer.disconnect(); canvas.removeEventListener('wheel', wheel); buffers.forEach(x => gl.deleteBuffer(x)); gl.deleteTexture(tex); gl.deleteProgram(prog); gl.deleteShader(vs); gl.deleteShader(fs); };
+}
+
+function download(record) {
+  const b = new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' }), u = URL.createObjectURL(b);
+  let a = h('a'); a.href = u; a.download = 'facefit-production-feedback.json'; a.click();
+  setTimeout(() => URL.revokeObjectURL(u), 1500);
+}
+async function review(decision) {
+  const st = data.status.stages[String(current)];
+  if (!st?.available) return;
+  if (decision === 'approve' && !confirm('确认此阶段已完成人工验收，并冻结对应项目？')) return;
+  const args = {
+    stage: current,
+    fingerprint: st.fingerprint,
+    reviewer: 'human',
+    decision,
+    feedback: $('message').value,
+    confirmed: decision === 'approve',
+    reference_selections: current === 3 ? [...choices].map(([id, state]) => ({ id, state })) : null
+  };
+  if (!data.embedded || parent === window) {
+    download(args);
+    notify('离线审核记录已导出。须通过 MCP 导入确认后冻结。');
+    return;
+  }
+  try {
+    const r = structured(await req('tools/call', { name: 'production_record_review', arguments: args }));
+    data.status = r.status;
+    render();
+    notify('审核记录已保存至 MCP。');
+  } catch (e) { notify(e.message, true); }
+}
+$('sendFeedback').onclick = () => review('feedback');
+$('approve').onclick = () => review('approve');
+$('refresh').onclick = async () => {
+  try {
+    $('refresh').disabled = true;
+    const old = data.status.manifest_sha256;
+    data = structured(await req('tools/call', { name: 'production_current', arguments: {} }));
+    render();
+    notify(old === data.status.manifest_sha256 ? '当前已是所选候选版本。' : '已载入新候选。');
+  } catch (e) { notify(e.message, true); } finally { $('refresh').disabled = false; }
+};
 render();
 })();
 </script></body></html>

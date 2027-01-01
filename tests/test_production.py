@@ -147,7 +147,13 @@ class TestProduction(unittest.TestCase):
         r=self.p.open(m)
         self.assertTrue(r["stages"]["1"]["available"])
         self.assertFalse(r["stages"]["2"]["available"])
-        self.assertEqual(self.p.payload(False)["stage_data"],{})
+        self.assertEqual(set(self.p.payload(False)["stage_data"].keys()),{1})
+        self.assertEqual(len(self.p.payload(False)["stage_data"][1]["views"]),2)
+        html=self.p.html()
+        self.assertIn("clayOpacitySlider",html)
+        self.assertIn("cannyToggle",html)
+        self.assertNotIn("729",html)
+        self.assertNotIn("iframe",html)
     def test_mcp_stdio_app_resource(self):
         async def run():
             params=StdioServerParameters(command=sys.executable,args=["-m","facefit_editor.editor_server","--workspace",str(self.root)])

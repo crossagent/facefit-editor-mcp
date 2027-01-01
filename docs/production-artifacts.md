@@ -230,3 +230,12 @@ uses real stdio calls and resource reading; the exported standalone HTML is also
 in Chrome. Actual private candidate rendering and approval remain separate.
 
 The local-only simulated MCP App host test uses native Chrome plus the actual stdio server; it verifies publication of a new candidate, visible texture-pixel changes after Refresh, and persisted feedback. Run `python tests/browser_live_mcp.py workspace/synthetic-live-mcp`. This is not a test of the particular Codex host shell.
+
+## Humanoit Backend Adapter (`facefit_editor/humanoit_backend.py`)
+
+Humanoit can act purely as a coupled parametric manipulation backend behind FaceFit's own four-stage review frontend (`ui://facefit-production/review.html`), replacing direct raw-mesh sculpting in Blender:
+
+- `HumanoitBackendClient` connects over MCP stdio to a local Humanoit backend (`mcp/server.mjs`), drives semantic facial/anatomy sliders (`humanoit_set_controls`), and retrieves SHA-256-verified orthogonal review captures (`humanoit_review_capture`: `clay` / `unlit` / `realistic` / calibrated pinhole camera).
+- `build_canny_comparison` runs the symmetric `lab_dizenzo_bilateral` (or `gray_gaussian`) edge pipeline on both source photos/frames and Humanoit `unlit` renders.
+- `publish_humanoit_candidate` writes immutable workspace-relative artifacts (`humanoit-state.json`, per-view unlit renders, Canny comparisons, verification diagnostics, `stage2`, optional `stage3`, and `manifest-<version>.json`) strictly conforming to `FaceFit-production-v1` and validates them via `ProductionReview.open`.
+
