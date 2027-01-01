@@ -1,62 +1,58 @@
 # FaceFit Editor MCP
 
-Local, human-in-the-loop four-stage face reconstruction review on top of [Google GNM](https://github.com/google/GNM). This independent editor combines same-person photo fitting, native 3D mesh inspection, synchronized multiview landmark overlays, and iterative refinement. It is **not** a Google product, a new face model, or a redistribution of GNM.
+Cross-platform, local, human-in-the-loop four-stage orthogonal face reconstruction review (**Windows / macOS / Linux**). Built on top of [Google GNM](https://github.com/google/GNM) for multi-view geometry/pose/expression inference and decoupled from any single 3D manipulation software (**Humanoit**, **MetaHuman**, **Blender**, etc.). It is **not** a Google product, a new face model, or a redistribution of GNM.
 
-## What it does
+## Core Architecture: Orthogonal Fitting × Control-First Substrate
 
-- Initial reconstruction: 2–20 images of one consenting subject, automatic GLR face observations and GMR initialization, then Google's original same-person 2,000-step Fitter.
-- Review: a rotatable native gray head with 17,821 vertices and 35,324 triangles; 729 corresponding landmarks, with compact (41), professional (351), full (729) and custom display-only templates.
-- Advanced corrections: move a 3D target marker in millimetres, preview the predicted projection on all photos using cached pose/skinning/camera calculations. No inference is rerun when rotating, selecting or previewing.
-- Re-solve: derive 2D constraints from the explicitly confirmed 3D targets and call the **official Fitter** with only identity beta trainable. Expression, head rotation, translation, focal length, principal point, camera pose and image size stay frozen. Original GLR observations are preserved and photos are always read-only.
-- Each solve creates an immutable candidate with native neutral OBJ (metres), 253 identity coefficients, per-photo pose/expressions, projections, and metrics. The next version can be opened alongside the previous one; review always remains human.
+FaceFit separates **what is verified** (orthogonal visual/diagnostic gates) from **how the character is manipulated** (a coupled parametric substrate):
 
-This is a research/engineering tool for reproducible likeness work, **not a guarantee of a physically accurate 1:1 head**. Without calibrated acquisition or an independent 3D scan, relative geometry and photo fit cannot prove absolute physical scale. Use diverse angles, neutral expressions, consistent lenses and independent held-out observations. A fitting error is not a likeness certificate. Hair, materials, makeup, lighting and facial detail are separate from geometry; the later-stage App displays real supplied artifacts, not generated assets.
+1. **Orthogonal Four-Stage Review Protocol (substrate-agnostic)**:
+   - Independently inspect and freeze **Geometry → Unlit BaseColor Edges → Physical Lighting → Final LookDev**, never letting lighting confound material edges or geometry errors hide behind texture edits.
+   - Automated diagnostics (multi-angle Canny Recall/Precision/F1, shading correlation) are **objective iteration signals for Agents only** (`official_score: null`, `approval: false`); **human visual acceptance is always authoritative**.
+2. **Control-First, Data-Last（「Control 能解决的问题，绝对不要碰底层 Data」）**:
+   - Prefer high-level semantic controls (`body.*`, `anatomy.*`, `skin.*`, `appearance.*`, light rig controls) on a coupled parametric substrate (such as Humanoit) so geometry, skeleton, 51 ARKit blendshapes, eyelids, lashes, and UVs update atomically without rigging/skinning breakage.
+   - Never sculpt raw mesh vertices or paint static custom UV textures unless native parametric controls have demonstrably reached their expressive ceiling and human review explicitly approves a bounded residual fallback.
 
-## Production methodology / 四阶段制作审核
+## Four-Stage Review Workflow / 四阶段制作审核
 
-The four-stage MCP App preserves the existing native geometry editor and
-accepts real, versioned Agent-produced Blender and video artifacts for later
-phases:
+The MCP App (`ui://facefit-production/review.html`) displays real, immutable, SHA-256-verified production artifacts produced by an Agent across four stages:
 
-1. **Geometry / 灰模** — native gray mesh, 41/351/729 landmarks, original recognition,
-   model reprojection and alignment deviation; preserve existing GNM refit workflow.
-2. **Texture edges / 贴图边缘** — rotate the actual UV-textured model in unlit Base
-   Color; per-angle original with ROI, unlit-material vs video Canny comparison,
-   and actual Blender unlit render. No numeric score in the human panel. Freeze
-   UV and makeup boundary shapes/positions after approval, **not RGB**. Never
-   bake light-driven highlights or shadows into color.
-3. **Lighting / 光照** — rotate the same textured mesh with current preview lights,
-   inspect suggested frames/regions from a continuous stable-lighting video.
-   No compulsory nose-tip points, shadow tracks, or yet-undecided validation UI.
-4. **Final adjustment / 最终调整** — reserved navigation entry, not implemented.
+1. **01 Geometry / 灰模 (`FaceFit-geometry-review-v1`)**
+   - Dot-free rotatable 3D clay head (neutral + posed frames) paired with multi-angle photo/video overlays.
+   - Defaults to **Mode C (`Photo + Clay Canny`)** for 1–2 px eye/brow/nose/lip/ear/silhouette verification, with a live **Clay Opacity slider (`0%–65%`)**, 1-click **Mode A (`Photo + 45% Clay`)** for volume/cheekbone/philtrum checks, and click-to-zoom lightbox.
+   - *Legacy 41/351/729 dot overlays and manual dot-dragging UI have been clean-cut removed.*
+2. **02 Texture Edges / 贴图边缘 (`FaceFit-stage-candidate-v1` + optional `FaceFit-stage-checkzones-v1`)**
+   - Rotatable unlit BaseColor 3D head with live **3D Check Zone highlighting** (`brow-left/right`, `eye-left/right`, `lips`, `nose`, `ear-left/right`).
+   - Supports **Aligned Skin-Only Support**: depth-occluded `skin_basecolor_emission_rgba` (eyeballs/teeth/non-skin occlude depth without RGB bleed) + hole-invariant **masked CIELAB Di Zenzo Canny** (`masked_lab_dizenzo_canny`) on pixel-identical gradient support (`g_src == g_ren`), with explicit `ear-*` occlusion abstention (`pending_occlusion`).
+   - Freezes **UV layout and makeup boundary shapes/positions**, **not RGB**; strictly forbids baking shadows or specular highlights into BaseColor.
+3. **03 Lighting / 光照**
+   - Solves stationary room lighting jointly across multi-angle video frames on clean facial skin normals (`facefit_editor/lighting_solver.py`) while keeping Stage 1 geometry and Stage 2 BaseColor strictly frozen.
+   - Includes a **Reverse-Lighting Orthogonality Gate** (mirroring the key light to verify shadows flip cleanly with 3D light direction, proving zero shadows were baked into BaseColor).
+4. **04 Final Adjustment / 最终调整 & Delivery**
+   - Reserved Stage 4 lookdev/hair/wardrobe entry. Final delivery verifies skeletal + 51 ARKit facial animation in target runtime (e.g., Unreal Engine 5.9) *after* Stages 1–3 are frozen, confirming Control-First edits preserved full rigging fidelity.
 
-This review App does not implement automatic video frame selection, texture painting,
-or inverse-light solving: a production Agent supplies actual artifacts and
-a human/designated verifier declares acceptance. Browser preview is not Blender
-Cycles. [Chinese workflow](docs/production-workflow.zh-CN.md) ·
-[Artifact and MCP API contract](docs/production-artifacts.md).
+Detailed guides: [Chinese workflow](docs/production-workflow.zh-CN.md) · [Artifact & MCP API contract](docs/production-artifacts.md) · [Standalone 3D Check Zone add-on](docs/checkzone.md).
 
-## Architecture
+## Architecture Overview
 
 ```
-Consented local photos
-    ↓ Google GLR + GMR (once)
-Immutable observations and initialization
-    ↓ Google Fitter — initial full solve
-Native candidate: β, per-photo expression, pose, camera
-    ↓ FaceFit Editor
-Gray mesh and stored multiview reprojections
-    ↓ advanced 3D target intent (optional)
-Cached native skinning + camera → derived 2D constraints
-    ↓ Google Fitter — β only, other variables frozen
-New immutable native candidate → review again
+Consented multi-angle photos & continuous video
+    ↓ Google GLR + GMR + Fitter (once, local)
+Immutable observations + multi-view camera/pose/expression
+    ↓ GNM → Coupled Parametric Substrate (e.g. Humanoit, stance="a" + 51 ARKit)
+Stage 1: Clay + Clay-Canny multi-angle overlay → human freeze
+    ↓ Control-First native skin/makeup sliders + skinOnly depth-occluded capture
+Stage 2: Per-Zone 3D Check Zones + Aligned Masked CIELAB Canny → human freeze
+    ↓ Stationary multi-angle room light solve + Reverse-Lighting Orthogonality Gate
+Stage 3: Gray clay & lit lighting verification → human freeze
+    ↓ Stage 4 LookDev & target engine (UE5) skeletal/ARKit animation verification
 ```
 
-Editor and MCP are local; the engine runs in a separate Python process. No photos, faces or fitted identity parameters are sent to a hosted inference service. Only the optional dependency download uses the network. Model files remain outside the repository.
+All inference, rendering, and MCP review run locally. All file reads/writes enforce UTF-8 and POSIX workspace-relative paths for Windows/macOS/Linux portability. Private photos, projects, meshes, and review snapshots stay strictly outside source control.
 
 ## Install
 
-Python 3.12 or 3.13, Git, a WebGL browser, and sufficient memory/disk for GNM. Tested on Windows Home CPU. Other platforms are not yet independently verified.
+Python 3.11+, Git, a WebGL browser (Chrome/Edge/Chromium), and Node.js 22+ (for Chrome acceptance tests / Humanoit backend).
 
 ```sh
 git clone https://github.com/crossagent/facefit-editor-mcp.git
@@ -67,16 +63,12 @@ python -m pip install -e ".[engine]"
 facefit-fetch-models --models /path/to/local/gnm-models
 ```
 
-The engine extra installs Google GNM from its official pinned Git commit. Model downloads are from Google's official Hugging Face repositories with SHA-256 checks. The download is approximately 2 GB. No weights or GNM source are vendored. If the models are already installed, point to the existing directory containing gnm_head.npz, GMR model.tflite/metadata.json, and glr/model.tflite/metadata.json.
-
-It is also possible to run the lightweight MCP-only package with a separately installed engine Python and its official dependency checkout:
+Or install lightweight MCP-only mode (pointing to an existing engine Python & GNM checkout):
 
 ```sh
 python -m pip install -e .
 facefit-editor --workspace /path/to/private/workspace --models /path/to/local/gnm-models --engine-python /path/to/engine/python --gnm-source /path/to/official/GNM
 ```
-
-The workspace must already exist. Only workspace-relative input and output paths are accepted by MCP. The engine models directory is fixed by startup configuration.
 
 ## Configure an MCP client (stdio)
 
@@ -91,23 +83,24 @@ The workspace must already exist. Only workspace-relative input and output paths
 }
 ```
 
-On Windows use the virtual environment's Scripts/facefit-editor.exe. Codex and other MCP hosts that support MCP App resources can display the editor. All hosts can export and open the self-contained HTML via review_export_html in a local browser; offline HTML previews do not require a server or model.
+On Windows use `.venv/Scripts/facefit-editor.exe`. Hosts supporting MCP Apps render `ui://facefit-production/review.html` inline; all hosts can export self-contained offline snapshots via `production_export_html`.
 
-## MCP workflow
+## Key MCP Tools
 
-1. facefit_prepare(run_id, images, boxes) caches original GLR observations, GMR initial parameters and source fingerprints. Optional boxes are original-image rectangle coordinates. Poll facefit_job_status.
-2. facefit_fit(run_id) runs the initial official fit. Poll until completed.
-3. facefit_open_candidate(run_id, version) opens the actual solver result. Review the batch in the interactive MCP resource or export the HTML. No model call is required.
-4. In advanced mode, move selected 3D target markers; preview projected locations on every photo. Save the target record through MCP or export it as JSON. A proposal does not mean a human approved the candidate.
-5. facefit_refit(run_id, targets_file, previous_version, confirmed=true) runs a bounded 300-step **identity-only** official Fitter refinement, using only derived 2D observations and preserving all original GLR observations. The user must confirm before this actual solve. Poll and open the new candidate version.
-6. facefit_list_candidates and facefit_export_paths make real candidate records and neutral geometry accessible. Export candidate until human likeness review passes. Do not claim a metric alone proves likeness.
+- **GNM inference workflow**: `facefit_prepare`, `facefit_fit`, `facefit_job_status`, `facefit_list_candidates`, `facefit_export_paths`.
+- **Four-stage review workbench**: `production_open`, `production_current`, `production_status`, `production_record_review`, `production_export_html`.
+- **Optional standalone Check Zone server (`facefit-checkzone`)**: `checkzone_open`, `checkzone_evidence`, `checkzone_skin_evidence`, `checkzone_curve_evidence`, `checkzone_record_feedback`, `checkzone_export_html`.
 
-The four-stage review uses `production_open`, `production_current`, `production_status`, `production_record_review`, and `production_export_html` in addition to the original geometry tools. New Agent candidates require immutable new manifests. See the artifact protocol for the local UV bridge and test commands.
+## Verification
 
-## Reproducibility
+```sh
+python -m unittest discover -s tests -v
+python tests/production_fixture.py workspace/synthetic-browser
+node tests/browser_acceptance.mjs workspace/synthetic-browser/synthetic-fourstage.html workspace/synthetic-browser
+```
 
-The repository includes no private photos, private fitted meshes, GNM weights, or credentials. End-to-end local testing used three of Google's official synthetic same-person sample images (from the official GNM dependency). Initial 2,000-step solve completed; a 1 mm synthetic 3D target produced three derived 2D observations. Refit completed 300 identity-only iterations in approximately 17 s including packaging on the tested Home CPU. All eight frozen parameter arrays were bitwise identical. Actual native geometry changed, original observations remained unchanged. This is a workflow regression, **not** human likeness acceptance.
+`tests/browser_acceptance.mjs` automatically detects Chrome/Chromium/Edge on Windows, macOS, and Linux (or honours `CHROME_PATH`). All public tests use purely synthetic geometry and images with zero private data.
 
 ## Attribution and license
 
-FaceFit Editor MCP: Apache-2.0. Google GNM, GLR, GMR and official model weights are independent Apache-2.0 dependencies; see [GNM](https://github.com/google/GNM), [GNM Head v4](https://huggingface.co/google/gnm-v4), [GLR](https://huggingface.co/google/glr-v4) and [GMR](https://huggingface.co/google/gmr-v4). Cite the original GNM research when using the dependency. Use only images you are permitted to process and avoid publishing private biometric artifacts.
+FaceFit Editor MCP: Apache-2.0. Google GNM, GLR, GMR and official model weights are independent Apache-2.0 dependencies; see [GNM](https://github.com/google/GNM), [GNM Head v4](https://huggingface.co/google/gnm-v4), [GLR](https://huggingface.co/google/glr-v4) and [GMR](https://huggingface.co/google/gmr-v4). Use only images you are permitted to process and never commit private biometric assets.
