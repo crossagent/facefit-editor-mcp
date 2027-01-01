@@ -8,7 +8,7 @@ from facefit_editor.editor_server import make_server,Editor
 from facefit_editor.production import ProductionReview
 from .checkzones import filehash,canonical
 URI='ui://facefit-check-zone/review.html'
-def register_checkzone(m,workspace,zone_dir,curve_dir,production_manifest,integrity_manifest,source_manifest=None):
+def register_checkzone(m,workspace,zone_dir,curve_dir,production_manifest,integrity_manifest,source_manifest=None,skin_manifest=None,skin_output=None):
  root=Path(workspace).resolve(strict=True);zroot=Path(zone_dir).resolve(strict=True);croot=Path(curve_dir).resolve(strict=True)
  editor=Editor(root);pm=editor.path(production_manifest);pmd=json.loads(pm.read_bytes());geometry=editor.path(pmd['geometry_review']['path']);geom_hash=filehash(geometry)
  if pmd['geometry_review']['sha256']!=geom_hash:raise ValueError('production geometry hash mismatch')
@@ -36,7 +36,9 @@ def register_checkzone(m,workspace,zone_dir,curve_dir,production_manifest,integr
    ids.add(a['id'])
   return z,e
  def status():
-  z,e=load();return {'schema':z['schema'],'version':z['version'],'zone_sha256':e['zone_sha256'],'geometry_sha256':z['geometry_sha256'],'topology_sha256':z['topology_sha256'],'pending_external_visibility':True,'confirmed':False,'zones':[{'id':x['id'],'stage':x['stage'],'triangles':len(x['triangle_ids'])} for x in z['zones']],'frames':[{'stage':x['stage'],'frame':x['frame'],'region_count':len(x['regions']),'pose_reprojection_px':x['pose']['max_landmark_reprojection_px']} for x in e['frames']],'benchmark':e['benchmark']}
+  z,e=load();result={'schema':z['schema'],'version':z['version'],'zone_sha256':e['zone_sha256'],'geometry_sha256':z['geometry_sha256'],'topology_sha256':z['topology_sha256'],'pending_external_visibility':True,'confirmed':False,'zones':[{'id':x['id'],'stage':x['stage'],'triangles':len(x['triangle_ids'])} for x in z['zones']],'frames':[{'stage':x['stage'],'frame':x['frame'],'region_count':len(x['regions']),'pose_reprojection_px':x['pose']['max_landmark_reprojection_px']} for x in e['frames']],'benchmark':e['benchmark']}
+  if skin is not None:result['stage2_skin_benchmark']=skin['benchmark'];result['stage2_skin_pending']=True;result['stage2_skin_frames']=[f['frame'] for f in skin['frames']] if skin['zone_sha256']==e['zone_sha256'] else []
+  return result
  def uri(rel):return 'data:image/png;base64,'+base64.b64encode(zpath(rel).read_bytes()).decode()
  def curve_data():
   d=json.loads(verified(croot,'curve_files','curve-evidence.json').read_bytes());z,e=load()
@@ -44,8 +46,37 @@ def register_checkzone(m,workspace,zone_dir,curve_dir,production_manifest,integr
   return d
  def curi(rel):
   x=verified(croot,'curve_files',rel);return 'data:image/png;base64,'+base64.b64encode(x.read_bytes()).decode()
+ skin=None;skinroot=None;skinseed=None;skinlock=None
+ if skin_manifest is not None:
+  from .skin_edges import generate
+  from .checkzone_projection import source_ref
+  if not skin_output:raise ValueError('skin output required')
+  skinseed=editor.path(skin_manifest);skinroot=(root/skin_output).resolve()
+  if not skinroot.is_relative_to(root):raise ValueError('skin output outside workspace')
+  zz,ee=load()
+  for ff in ee['frames']:
+   if ff['stage']==2:
+    for rr in ff['regions']:zpath(rr['mask_path'])
+  skin=generate(root,skinseed,zroot,skinroot)
+  skinlock=filehash(skinroot/'skin-evidence.json')
+ def skin_data():
+  if skin is None:return None
+  zz,ee=load()
+  if skin['zone_sha256']!=ee['zone_sha256']:return None
+  if filehash(skinroot/'skin-evidence.json')!=skinlock or filehash(skinseed)!=skin['input_sha256']:raise ValueError('skin evidence changed')
+  for f in json.loads(skinseed.read_bytes())['frames']:
+   for k in ('source','render','visible_skin','frozen_coverage','source_visibility'):
+    if f.get(k):source_ref(root,f[k])
+  for f in skin['frames']:
+   for k in ('model','source_raw','model_raw','support','comparison'):source_ref(skinroot,f[k])
+   for r in f['regions']:
+    source_ref(skinroot,r['mask']);source_ref(skinroot,r['curve'])
+  return skin
+ def skin_uri(ref):
+  return 'data:image/png;base64,'+base64.b64encode(source_ref(skinroot,ref).read_bytes()).decode()
  def payload(embedded):
   zones,e=load();p=ProductionReview(Editor(root));p.open(production_manifest);p=p.payload(embedded=False)
+  sd=skin_data();si={f["frame"]:f for f in sd["frames"]} if sd else {}
   frames=[];curves=curve_data();cindex={(x['stage'],x['frame']):x for x in curves['frames']}
   for f in e['frames']:
    dir=f['dir'];row={**f,'original_image':uri(dir+'/original.png'),'canny_image':uri(dir+'/canny-zones.png'),'model_image':uri(dir+'/model.png') if (zroot/dir/'model.png').is_file() else None,'regions':[dict(x,mask_image=uri(x['mask_path'])) for x in f['regions']]};cur=cindex[(f['stage'],f['frame'])];cm={x['zone']:x for x in cur['zones']}
@@ -53,9 +84,20 @@ def register_checkzone(m,workspace,zone_dir,curve_dir,production_manifest,integr
     cc=cm[rr['zone']];rr['curve_image']=curi(cc['curve_path']);rr['curve_score_status']=cc['score_status']
    if cur.get('gray_render_provenance') is not None:
     row['model_image']=curi(dir+'/model-gray-exact.png');row['canny_image']=curi(dir+'/raw-gray-comparison.png');row['exact_gray']=True
+   if skin is not None and f['stage']==2:
+    newer=si.get(f['frame'])
+    row['skin_only']=True;row['skin_pending']=not bool(newer)
+    if newer:
+     row['model_image']=skin_uri(newer['model']);row['canny_image']=skin_uri(newer['comparison'])
+     ix={x['zone']:x for x in newer['regions']}
+     for rr in row['regions']:
+      sr=ix[rr['zone']];rr['mask_image']=skin_uri(sr['mask']);rr['curve_image']=skin_uri(sr['curve']);rr['score']=None;rr['curve_score_status']='pending_source_visibility';rr['source_frame_eligible']=False
+    else:
+     row['model_image']=None;row['canny_image']=None
+     for rr in row['regions']:rr['score']=None;rr['curve_image']=None;rr['source_frame_eligible']=False
    frames.append(row)
   s=p['stage_data'][2];l=p['stage_data'][3]
-  return {'embedded':embedded,'editor_enabled':source is not None,'status':status(),'zones':zones['zones'],'frames':frames,'mesh':p['mesh'],'uv':s['uv'],'material_preview':s.get('material_preview'),'texture':s['texture'],'lighting':l['lighting'],'preview_pose':l.get('preview_pose'),'source_canny_policy':e['canny']}
+  return {'embedded':embedded,'skin_mode':skin is not None,'editor_enabled':source is not None,'status':status(),'zones':zones['zones'],'frames':frames,'mesh':p['mesh'],'uv':s['uv'],'material_preview':s.get('material_preview'),'texture':s['texture'],'lighting':l['lighting'],'preview_pose':l.get('preview_pose'),'source_canny_policy':e['canny']}
  def html(embedded):
   return Path(__file__).with_name('template_checkzone.html').read_text().replace('__CHECKZONE_DATA__',canonical(payload(embedded)).decode().replace('<','\\u003c'))
  ro=ToolAnnotations(readOnlyHint=True,destructiveHint=False,openWorldHint=False)
@@ -68,11 +110,18 @@ def register_checkzone(m,workspace,zone_dir,curve_dir,production_manifest,integr
   return status()
  @m.tool(annotations=ro)
  def checkzone_evidence(stage:int,zone_id:str|None=None)->dict:
-  """Actual per-zone projection and diagnostic comparison, separate benchmark."""
+  """Legacy projection benchmark (not skin BaseColor v002). See checkzone_skin_evidence when configured."""
   if stage not in (2,3):raise ValueError('stage 2/3 only')
   z,e=load()
   if zone_id is not None and not any(x['id']==zone_id and x['stage']==stage for x in z['zones']):raise ValueError('unknown zone')
   return {**e,'frames':[dict(f,regions=[a for a in f['regions'] if zone_id is None or a['zone']==zone_id]) for f in e['frames'] if f['stage']==stage]}
+ if skin is not None:
+  @m.tool(annotations=ro)
+  def checkzone_skin_evidence()->dict:
+   """Stage two skin BaseColor only, separate immutable diagnostic benchmark, no approval."""
+   d=skin_data()
+   if d is None:return {'status':'pending_reprojected_skin_support','approval':False,'official_score':None}
+   return d
  @m.tool(annotations=rw)
  def checkzone_record_feedback(zone_sha256:str,stage:int,zone_id:str,frame:int,decision:str,feedback:str='')->dict:
   """Record zone/frame feedback only. Explicit reviewer feedback never implies approval."""
@@ -135,5 +184,5 @@ def register_checkzone(m,workspace,zone_dir,curve_dir,production_manifest,integr
   return Editor(root).write_new(file,html(False))
  return m
 def main():
- p=argparse.ArgumentParser();p.add_argument('--workspace',required=True,type=Path);p.add_argument('--zone-dir',required=True,type=Path);p.add_argument('--curve-dir',required=True,type=Path);p.add_argument('--production-manifest',required=True);p.add_argument('--integrity-manifest',required=True);p.add_argument('--source-manifest');a=p.parse_args();register_checkzone(make_server(a.workspace),a.workspace,a.zone_dir,a.curve_dir,a.production_manifest,a.integrity_manifest,a.source_manifest).run()
+ p=argparse.ArgumentParser();p.add_argument('--workspace',required=True,type=Path);p.add_argument('--zone-dir',required=True,type=Path);p.add_argument('--curve-dir',required=True,type=Path);p.add_argument('--production-manifest',required=True);p.add_argument('--integrity-manifest',required=True);p.add_argument('--source-manifest');p.add_argument('--skin-manifest');p.add_argument('--skin-output');a=p.parse_args();register_checkzone(make_server(a.workspace),a.workspace,a.zone_dir,a.curve_dir,a.production_manifest,a.integrity_manifest,a.source_manifest,a.skin_manifest,a.skin_output).run()
 if __name__=='__main__':main()
