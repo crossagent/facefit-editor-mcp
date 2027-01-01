@@ -9,7 +9,7 @@ description = "Local, human-in-the-loop 3D face review and fitting MCP for Googl
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE","NOTICE"]
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = ["mcp>=1.26,<2"]
 
 [project.optional-dependencies]
@@ -23,6 +23,7 @@ facefit-editor = "facefit_editor.editor_server:main"
 facefit-checkzone = "facefit_editor.checkzone:main"
 facefit-engine = "facefit_editor.engine:main"
 facefit-fetch-models = "facefit_editor.models:main"
+facefit-sanitize-glb = "facefit_editor.ue_glb_sanitizer:main"
 
 [tool.setuptools.packages.find]
 include = ["facefit_editor*"]

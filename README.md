@@ -29,7 +29,7 @@ The MCP App (`ui://facefit-production/review.html`) displays real, immutable, SH
    - Solves stationary room lighting jointly across multi-angle video frames on clean facial skin normals (`facefit_editor/lighting_solver.py`) while keeping Stage 1 geometry and Stage 2 BaseColor strictly frozen.
    - Includes a **Reverse-Lighting Orthogonality Gate** (mirroring the key light to verify shadows flip cleanly with 3D light direction, proving zero shadows were baked into BaseColor).
 4. **04 Final Adjustment / 最终调整 & Delivery**
-   - Reserved Stage 4 lookdev/hair/wardrobe entry. Final delivery verifies skeletal + 51 ARKit facial animation in target runtime (e.g., Unreal Engine 5.9) *after* Stages 1–3 are frozen, confirming Control-First edits preserved full rigging fidelity.
+   - Reserved Stage 4 lookdev/hair/wardrobe entry. Before Unreal Engine 5 import, run `facefit-sanitize-glb input.glb output.glb` (`facefit_editor/ue_glb_sanitizer.py`) to enforce power-of-two textures (e.g. `768×768 → 1024×1024` eye maps) and merge compatible multi-mesh skinned nodes into a single multi-primitive mesh preserving all 51 exact native ARKit morph target names. Final delivery verifies skeletal + 51 ARKit facial animation in target runtime (e.g., UE 5.9) *after* Stages 1–3 are frozen, confirming Control-First edits preserved full rigging fidelity.
 
 Detailed guides: [Chinese workflow](docs/production-workflow.zh-CN.md) · [Artifact & MCP API contract](docs/production-artifacts.md) · [Standalone 3D Check Zone add-on](docs/checkzone.md).
 
